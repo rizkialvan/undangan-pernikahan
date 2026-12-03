@@ -9,6 +9,7 @@ const SECTIONS = [
     { key: 'quotes', label: 'Firman Allah', hint: 'Ayat / kutipan', anchor: '#quotes' },
     { key: 'story', label: 'Kisah cinta', hint: 'Love story + video', anchor: '#story' },
     { key: 'date', label: 'Tanggal & acara', hint: 'Countdown, akad, resepsi, maps', anchor: '#wedding-date' },
+    { key: 'dresscode', label: 'Dress Code', hint: 'Palet warna & keterangan busana tamu', anchor: '#dresscode' },
     { key: 'gallery', label: 'Galeri', hint: 'Carousel foto', anchor: '#gallery' },
     { key: 'gift', label: 'Hadiah / rekening', hint: 'Transfer & e-wallet', anchor: '#cms-gift-section' },
     { key: 'comment', label: 'Ucapan & RSVP', hint: 'Formulir dan daftar ucapan', anchor: '#comment' },
@@ -23,10 +24,23 @@ const currentOrder = () => {
     const list = Array.isArray(stored) ? stored.filter((k) => KEYS.includes(k)) : [];
     const unique = [...new Set(list)];
 
-    KEYS.forEach((key) => {
-        if (!unique.includes(key)) {
-            unique.push(key);
+    // Key baru (mis. dresscode) disisipkan di posisi bawaannya, bukan di akhir,
+    // supaya konten lama tetap tampil dengan urutan yang wajar.
+    KEYS.forEach((key, index) => {
+        if (unique.includes(key)) {
+            return;
         }
+
+        let insertAt = 0;
+        for (let i = index - 1; i >= 0; i -= 1) {
+            const pos = unique.indexOf(KEYS[i]);
+            if (pos >= 0) {
+                insertAt = pos + 1;
+                break;
+            }
+        }
+
+        unique.splice(insertAt, 0, key);
     });
 
     return unique;

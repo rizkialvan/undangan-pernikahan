@@ -12,6 +12,18 @@ final class InvitationContent
 {
     public const MAX_JSON_BYTES = 512000;
 
+    /** Preset animasi muncul yang dikenali engine reveal di frontend. */
+    public const REVEAL_PRESETS = [
+        'fade', 'fade-up', 'fade-down', 'rise', 'zoom', 'zoom-out', 'blur',
+        'mask', 'mask-left', 'mask-right', 'slide-left', 'slide-right', 'flip', 'rotate',
+    ];
+
+    /** Section halaman tamu yang boleh diberi efek sendiri lewat CMS. */
+    public const REVEAL_SECTIONS = [
+        'home', 'bride', 'quotes', 'story', 'wedding-date',
+        'dresscode', 'gallery', 'cms-gift-section', 'comment', 'closing',
+    ];
+
     /**
      * Konten awal = isi situs yang sedang tayang (Dinda & Jose),
      * supaya publish pertama tidak mengubah tampilan.
@@ -91,6 +103,8 @@ final class InvitationContent
             'events' => [
                 'title' => 'Moment Bahagia',
                 'dresscode' => [
+                    'title' => 'Dress Code',
+                    'intro' => 'Demi kehangatan bersama, kami memohon kesediaan Anda untuk mengenakan dress code berikut:',
                     'text' => 'Busana batik dan bersepatu.',
                     'colors' => ['#ffffff', '#7fffd4', '#32cd32'],
                 ],
@@ -191,6 +205,9 @@ final class InvitationContent
                     'stagger' => 90,
                     'easing' => 'out-expo',
                     'smooth' => false,
+                    'repeat' => true,
+                    'variety' => 'auto',
+                    'sections' => [],
                 ],
                 'cover' => [
                     'transition' => 'curtain',
@@ -212,7 +229,7 @@ final class InvitationContent
                 'background_opacity' => 100,
             ],
             'layout' => [
-                'sections' => ['home', 'bride', 'quotes', 'story', 'date', 'gallery', 'gift', 'comment', 'closing'],
+                'sections' => ['home', 'bride', 'quotes', 'story', 'date', 'dresscode', 'gallery', 'gift', 'comment', 'closing'],
                 'hidden' => [],
             ],
             'settings' => [
@@ -313,6 +330,8 @@ final class InvitationContent
         $out['events'] = [
             'title' => self::text($data['events']['title'] ?? null, $defaults['events']['title'], 80),
             'dresscode' => [
+                'title' => self::text($data['events']['dresscode']['title'] ?? null, $defaults['events']['dresscode']['title'], 60),
+                'intro' => self::text($data['events']['dresscode']['intro'] ?? null, $defaults['events']['dresscode']['intro'], 300),
                 'text' => self::text($data['events']['dresscode']['text'] ?? null, $defaults['events']['dresscode']['text'], 200),
                 'colors' => $colors === [] ? $defaults['events']['dresscode']['colors'] : $colors,
             ],
@@ -420,7 +439,7 @@ final class InvitationContent
                 'reveal' => self::enum(
                     $data['theme']['motion']['reveal'] ?? null,
                     'fade-up',
-                    ['none', 'fade', 'fade-up', 'zoom', 'blur', 'mask', 'slide-left', 'slide-right']
+                    array_merge(['none'], self::REVEAL_PRESETS)
                 ),
                 'duration' => self::clampInt($data['theme']['motion']['duration'] ?? null, 900, 200, 2000),
                 'stagger' => self::clampInt($data['theme']['motion']['stagger'] ?? null, 90, 0, 300),
@@ -430,6 +449,9 @@ final class InvitationContent
                     ['linear', 'out-quad', 'out-expo', 'in-out', 'spring']
                 ),
                 'smooth' => self::bool($data['theme']['motion']['smooth'] ?? null, false),
+                'repeat' => self::bool($data['theme']['motion']['repeat'] ?? null, true),
+                'variety' => self::enum($data['theme']['motion']['variety'] ?? null, 'auto', ['auto', 'uniform']),
+                'sections' => self::revealSections($data['theme']['motion']['sections'] ?? null),
             ],
             'cover' => [
                 'transition' => self::enum(
@@ -467,17 +489,30 @@ final class InvitationContent
             'background_opacity' => self::clampInt($data['theme']['background_opacity'] ?? null, 100, 0, 100),
         ];
 
-        $allowedSections = ['home', 'bride', 'quotes', 'story', 'date', 'gallery', 'gift', 'comment', 'closing'];
+        $allowedSections = ['home', 'bride', 'quotes', 'story', 'date', 'dresscode', 'gallery', 'gift', 'comment', 'closing'];
         $order = [];
         foreach (self::arr($data['layout']['sections'] ?? null) as $key) {
             if (is_string($key) && in_array($key, $allowedSections, true) && !in_array($key, $order, true)) {
                 $order[] = $key;
             }
         }
-        foreach ($allowedSections as $key) {
-            if (!in_array($key, $order, true)) {
-                $order[] = $key;
+        // Key baru (mis. dresscode) disisipkan pada posisi bawaannya, bukan di akhir,
+        // supaya konten lama yang belum punya key itu tetap tampil dengan urutan wajar.
+        foreach ($allowedSections as $index => $key) {
+            if (in_array($key, $order, true)) {
+                continue;
             }
+
+            $insertAt = 0;
+            for ($i = $index - 1; $i >= 0; $i--) {
+                $pos = array_search($allowedSections[$i], $order, true);
+                if ($pos !== false) {
+                    $insertAt = $pos + 1;
+                    break;
+                }
+            }
+
+            array_splice($order, $insertAt, 0, [$key]);
         }
         $hidden = [];
         foreach (self::arr($data['layout']['hidden'] ?? null) as $key) {
@@ -605,6 +640,29 @@ final class InvitationContent
         }
 
         return strtolower($value);
+    }
+
+    /**
+     * Peta efek per section: hanya id section yang dikenal dan preset valid.
+     * Key asing dibuang supaya atribut data-reveal-sections di frontend tetap kecil.
+     */
+    private static function revealSections(mixed $value): array
+    {
+        if (!is_array($value)) {
+            return [];
+        }
+
+        $out = [];
+
+        foreach (self::REVEAL_SECTIONS as $id) {
+            $pick = $value[$id] ?? null;
+
+            if (is_string($pick) && in_array($pick, self::REVEAL_PRESETS, true)) {
+                $out[$id] = $pick;
+            }
+        }
+
+        return $out;
     }
 
     /**

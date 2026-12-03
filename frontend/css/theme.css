@@ -65,12 +65,23 @@ html[data-skin]:not([data-skin="default"]) hr {
     will-change: opacity, transform;
 }
 
+.rv-fade { /* hanya opacity */ }
 .rv-fade-up { transform: translate3d(0, 28px, 0); }
+.rv-fade-down { transform: translate3d(0, -28px, 0); }
+.rv-rise { transform: translate3d(0, 74px, 0); }
 .rv-slide-right { transform: translate3d(-28px, 0, 0); }
 .rv-slide-left { transform: translate3d(28px, 0, 0); }
 .rv-zoom { transform: scale(.94); }
+.rv-zoom-out { transform: scale(1.08); }
 .rv-blur { filter: blur(10px); }
 .rv-mask { clip-path: inset(0 0 100% 0); }
+.rv-mask-left { clip-path: inset(0 100% 0 0); }
+.rv-mask-right { clip-path: inset(0 0 0 100%); }
+.rv-flip {
+    transform: perspective(1000px) rotateX(-24deg) translate3d(0, 18px, 0);
+    transform-origin: 50% 0;
+}
+.rv-rotate { transform: rotate(-3.5deg) translate3d(0, 26px, 0) scale(.965); }
 
 .rv.is-revealed {
     opacity: 1;

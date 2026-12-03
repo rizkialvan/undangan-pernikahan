@@ -237,6 +237,7 @@ export const panels = (() => {
         const events = store.get('events.items', []) ?? [];
         const venue = store.get('events.venue', {}) ?? {};
         const dress = store.get('events.dresscode', {}) ?? {};
+        const dressHidden = (store.get('layout.hidden', []) ?? []).includes('dresscode');
 
         const eventItems = events.map((ev, i) => `
             <div class="list-item">
@@ -290,9 +291,23 @@ export const panels = (() => {
                 </div>
 
                 <div class="card">
-                    <div class="card-head"><div><h2>Dress Code</h2><p>Keterangan dan palet warna untuk tamu.</p></div><button class="btn btn-sm" data-add-item="events.dresscode.colors">${icon('plus', 13)} Warna</button></div>
-                    <label class="field"><span class="label">Keterangan</span><input class="input" data-bind="events.dresscode.text" value="${esc(dress.text ?? '')}" maxlength="200"></label>
+                    <div class="card-head">
+                        <div><h2>Dress Code</h2><p>Section sendiri di undangan — bisa dipindah atau disembunyikan lewat Urutan Section.</p></div>
+                        <span class="row" style="gap:6px;">
+                            ${dressHidden ? '<span class="pill pill-dim">Disembunyikan</span>' : ''}
+                            <button class="btn btn-sm" data-add-item="events.dresscode.colors">${icon('plus', 13)} Warna</button>
+                        </span>
+                    </div>
+                    <div class="grid grid-2">
+                        <label class="field"><span class="label">Judul section</span><input class="input" data-bind="events.dresscode.title" value="${esc(dress.title ?? 'Dress Code')}" maxlength="60" placeholder="Dress Code"></label>
+                        <label class="field"><span class="label">Keterangan busana</span><input class="input" data-bind="events.dresscode.text" value="${esc(dress.text ?? '')}" maxlength="200" placeholder="Busana batik dan bersepatu."></label>
+                    </div>
+                    <label class="field" style="margin-top:12px;"><span class="label">Kalimat pembuka</span><textarea class="textarea" rows="2" maxlength="300" data-bind="events.dresscode.intro" placeholder="Demi kehangatan bersama, kami memohon kesediaan Anda untuk mengenakan dress code berikut:">${esc(dress.intro ?? '')}</textarea></label>
                     <div class="row" style="margin-top:12px;">${colors}</div>
+                    <div class="row" style="margin-top:14px;justify-content:space-between;gap:10px;flex-wrap:wrap;">
+                        <span class="hint">Maksimal 6 warna.</span>
+                        <button class="btn btn-sm btn-ghost" type="button" data-go="layout">${icon('layout', 13)} Atur urutan &amp; sembunyikan</button>
+                    </div>
                 </div>
             `,
             mount(root) {
@@ -301,6 +316,8 @@ export const panels = (() => {
                     store.set('settings.date_iso', fromInputValue(input.value, store.get('settings.timezone', 'Asia/Jakarta')));
                     ctxRef.rerender();
                 });
+
+                root.querySelectorAll('[data-go]').forEach((el) => el.addEventListener('click', () => ctxRef.navigate(el.getAttribute('data-go'))));
             }
         };
     };

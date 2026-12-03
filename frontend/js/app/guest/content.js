@@ -225,7 +225,9 @@ export const content = (() => {
         }
 
         const dress = events.dresscode ?? {};
-        setText('#wedding-date .dresscode-text', dress.text);
+        setText('#dresscode .dresscode-title', dress.title || 'Dress Code');
+        setText('#dresscode .dresscode-intro', dress.intro || 'Demi kehangatan bersama, kami memohon kesediaan Anda untuk mengenakan dress code berikut:');
+        setText('#dresscode .dresscode-text', dress.text);
 
         const colors = document.getElementById('cms-dresscode');
         if (colors && Array.isArray(dress.colors) && dress.colors.length > 0) {

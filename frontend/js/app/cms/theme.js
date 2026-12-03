@@ -24,13 +24,45 @@ const PALETTE = [
 const REVEALS = [
     { value: 'fade-up', label: 'Naik lembut (fade-up)' },
     { value: 'fade', label: 'Pudar (fade)' },
-    { value: 'zoom', label: 'Membesar (zoom)' },
+    { value: 'fade-down', label: 'Turun dari atas (fade-down)' },
+    { value: 'rise', label: 'Naik jauh (rise)' },
+    { value: 'zoom', label: 'Membesar (zoom in)' },
+    { value: 'zoom-out', label: 'Mengecil (zoom out)' },
     { value: 'blur', label: 'Fokus dari blur' },
     { value: 'mask', label: 'Terbuka dari bawah (mask)' },
+    { value: 'mask-left', label: 'Terbuka ke kiri (mask)' },
+    { value: 'mask-right', label: 'Terbuka ke kanan (mask)' },
     { value: 'slide-left', label: 'Geser dari kanan' },
     { value: 'slide-right', label: 'Geser dari kiri' },
+    { value: 'flip', label: 'Putar 3D (flip)' },
+    { value: 'rotate', label: 'Miring berputar (rotate)' },
     { value: 'none', label: 'Tanpa animasi' }
 ];
+
+/** Section halaman tamu yang bisa diberi efek sendiri. */
+const SECTIONS = [
+    { id: 'home', label: 'Sampul / Home' },
+    { id: 'bride', label: 'Mempelai' },
+    { id: 'quotes', label: 'Kutipan' },
+    { id: 'story', label: 'Kisah kami' },
+    { id: 'wedding-date', label: 'Tanggal & acara' },
+    { id: 'dresscode', label: 'Dress code' },
+    { id: 'gallery', label: 'Galeri' },
+    { id: 'cms-gift-section', label: 'Hadiah' },
+    { id: 'comment', label: 'Ucapan & doa' },
+    { id: 'closing', label: 'Penutup' }
+];
+
+const VARIETY_POOL = ['fade-up', 'mask', 'slide-right', 'zoom', 'blur', 'fade', 'slide-left', 'zoom-out', 'rise', 'rotate'];
+
+/** Easing CMS → nilai CSS (sama dengan js/common/appearance.js). */
+const EASE_CSS = {
+    linear: 'linear',
+    'out-quad': 'cubic-bezier(.25,.46,.45,.94)',
+    'out-expo': 'cubic-bezier(.16,1,.3,1)',
+    'in-out': 'cubic-bezier(.65,0,.35,1)',
+    spring: 'cubic-bezier(.34,1.56,.64,1)'
+};
 
 const EASINGS = [
     { value: 'out-expo', label: 'Halus menurun (expo)' },
@@ -117,6 +149,8 @@ const view = () => {
     const theme = themeOf();
     const palette = theme.palette ?? {};
     const motion = theme.motion ?? {};
+    const rawSections = motion.sections;
+    const sectionMap = rawSections && typeof rawSections === 'object' && !Array.isArray(rawSections) ? rawSections : {};
     const cover = theme.cover ?? {};
     const fx = theme.fx ?? {};
 
@@ -181,6 +215,15 @@ const view = () => {
             </section>
 
             <section class="theme-section" data-panel="gerak"${activeTab === 'gerak' ? '' : ' hidden'}>
+                <div class="card" style="margin-bottom:16px;">
+                    <div class="card-head"><div><h2>Contoh</h2><p>Animasi dijalankan pada kotak di bawah — otomatis diputar saat tab ini dibuka.</p></div></div>
+                    <div class="theme-demo" data-demo>
+                        <div class="demo-item">The Wedding Of</div>
+                        <div class="demo-item demo-title">Dinda &amp; Jose</div>
+                        <div class="demo-item">Rabu, 15 Maret 2023</div>
+                    </div>
+                </div>
+
                 <div class="grid grid-2">
                     <div class="card">
                         <div class="card-head"><div><h2>Animasi muncul</h2><p>Efek saat section masuk layar (menggantikan AOS).</p></div></div>
@@ -193,6 +236,13 @@ const view = () => {
                         <label class="field"><span class="label">Jeda antar elemen <output data-out="motion.stagger">${num(motion.stagger, 90)}</output> ms</span>
                             <input type="range" class="range" min="0" max="300" step="10" data-bind="theme.motion.stagger" value="${num(motion.stagger, 90)}">
                         </label>
+
+                        ${ui.selectField({ label: 'Variasi antar section', bind: 'theme.motion.variety', value: motion.variety ?? 'auto', options: [
+                            { value: 'auto', label: 'Beragam (tiap section beda efek)' },
+                            { value: 'uniform', label: 'Sama semua section' }
+                        ], hint: 'Beragam = efek bergiliran otomatis supaya tiap section terasa berbeda.' })}
+
+                        ${ui.switchField({ label: 'Ulangi efek saat di-scroll', bind: 'theme.motion.repeat', checked: motion.repeat !== false, hint: 'Saat tamu scroll ke atas lalu kembali ke bawah, section beranimasi lagi (tidak hanya sekali).' })}
 
                         <div class="row" style="justify-content:space-between;margin-top:10px;">
                             <button class="btn btn-sm" type="button" data-demo-play>${icon('play', 13)} Putar contoh</button>
@@ -211,12 +261,24 @@ const view = () => {
                 </div>
 
                 <div class="card" style="margin-top:16px;">
-                    <div class="card-head"><div><h2>Contoh</h2><p>Animasi dijalankan pada kotak di bawah.</p></div></div>
-                    <div class="theme-demo" data-demo>
-                        <div class="demo-item">The Wedding Of</div>
-                        <div class="demo-item demo-title">Dinda &amp; Jose</div>
-                        <div class="demo-item">Rabu, 15 Maret 2023</div>
+                    <div class="card-head"><div><h2>Efek per section</h2><p>Atur sendiri efek tiap section. Pilihan di sini menang atas mode variasi otomatis.</p></div>
+                        <div class="row" style="gap:8px;">
+                            <button class="btn btn-sm" type="button" data-section-shuffle>${icon('refresh', 13)} Isi beragam</button>
+                            <button class="btn btn-sm btn-ghost" type="button" data-section-reset>Samakan semua</button>
+                        </div>
                     </div>
+                    <div class="grid grid-2">
+                        ${SECTIONS.map((sec) => `
+                            <label class="field">
+                                <span class="label">${esc(sec.label)}</span>
+                                <select class="select" data-section-effect="${esc(sec.id)}">
+                                    <option value="">— Ikut efek utama —</option>
+                                    ${REVEALS.map((r) => `<option value="${esc(r.value)}" ${(sectionMap[sec.id] ?? '') === r.value ? 'selected' : ''}>${esc(r.label)}</option>`).join('')}
+                                </select>
+                            </label>
+                        `).join('')}
+                    </div>
+                    <p class="hint" style="margin-top:12px;">Section yang dibiarkan "ikut efek utama" akan memakai pilihan Jenis animasi di atas, atau efek bergiliran bila variasi = Beragam.</p>
                 </div>
             </section>
 
@@ -334,18 +396,44 @@ const mount = (root) => {
 
         const reveal = store.get('theme.motion.reveal', 'fade-up');
         const stagger = num(store.get('theme.motion.stagger', 90), 90);
+        const duration = Math.min(2000, Math.max(200, num(store.get('theme.motion.duration', 900), 900)));
+        const easing = EASE_CSS[store.get('theme.motion.easing', 'out-expo')] ?? EASE_CSS['out-expo'];
         const items = Array.from(box.querySelectorAll('.demo-item'));
 
+        // Aturan .rv untuk pratinjau ada di cms.css (scoped .theme-demo),
+        // durasi & easing dikirim lewat variabel supaya ikut setelan panel.
+        box.style.setProperty('--demo-ms', `${duration}ms`);
+        box.style.setProperty('--demo-ease', easing);
         box.classList.toggle('is-plain', reveal === 'none');
 
         items.forEach((el, i) => {
-            el.className = `demo-item${i === 1 ? ' demo-title' : ''}`;
-            if (reveal === 'none') return;
-
-            void el.offsetWidth;
-            el.classList.add('rv', `rv-${reveal}`);
+            // Reset tanpa transisi supaya klik berulang tidak berkedip.
+            el.style.transition = 'none';
+            el.classList.remove('is-revealed');
+            REVEALS.forEach((r) => el.classList.remove(`rv-${r.value}`));
+            el.classList.remove('rv');
             el.style.setProperty('--rv-delay', `${i * stagger}ms`);
-            requestAnimationFrame(() => el.classList.add('is-revealed'));
+
+            if (reveal !== 'none') {
+                el.classList.add('rv', `rv-${reveal}`);
+            }
+        });
+
+        void box.offsetWidth;
+        items.forEach((el) => {
+            el.style.transition = '';
+        });
+
+        if (reveal === 'none') {
+            return;
+        }
+
+        // Dua frame: satu untuk mencatat kondisi tersembunyi, satu untuk
+        // memulai transisi. Satu reflow saja tidak cukup di Chrome.
+        requestAnimationFrame(() => {
+            requestAnimationFrame(() => {
+                items.forEach((el) => el.classList.add('is-revealed'));
+            });
         });
     };
 
@@ -359,6 +447,12 @@ const mount = (root) => {
                 root.querySelectorAll('[data-panel]').forEach((panel) => {
                     panel.hidden = panel.getAttribute('data-panel') !== key;
                 });
+
+                // Tab Gerak dibuka → langsung putar contoh sekali, supaya
+                // terlihat efek yang sedang dipakai tanpa klik tombol.
+                if (key === 'gerak') {
+                    requestAnimationFrame(playDemo);
+                }
             });
         });
 
@@ -397,6 +491,45 @@ const mount = (root) => {
         });
 
         root.querySelector('[data-demo-play]')?.addEventListener('click', playDemo);
+
+        // Ganti jenis animasi / easing → contoh ikut diputar ulang.
+        ['theme.motion.reveal', 'theme.motion.easing'].forEach((bind) => {
+            root.querySelector(`[data-bind="${bind}"]`)?.addEventListener('change', () => {
+                window.setTimeout(playDemo, 0);
+            });
+        });
+
+        // Efek per section: simpan langsung ke theme.motion.sections.<id>.
+        root.querySelectorAll('[data-section-effect]').forEach((sel) => {
+            sel.addEventListener('change', () => {
+                const id = sel.getAttribute('data-section-effect');
+                const current = themeOf().motion?.sections;
+
+                if (!current || typeof current !== 'object' || Array.isArray(current)) {
+                    store.set('theme.motion.sections', {});
+                }
+
+                store.set(`theme.motion.sections.${id}`, sel.value);
+                markCustom();
+            });
+        });
+
+        root.querySelector('[data-section-shuffle]')?.addEventListener('click', () => {
+            const map = {};
+            SECTIONS.forEach((sec, i) => {
+                map[sec.id] = VARIETY_POOL[i % VARIETY_POOL.length];
+            });
+
+            store.set('theme.motion.sections', map);
+            markCustom();
+            paint();
+        });
+
+        root.querySelector('[data-section-reset]')?.addEventListener('click', () => {
+            store.set('theme.motion.sections', {});
+            markCustom();
+            paint();
+        });
 
         root.querySelector('[data-clear-bg]')?.addEventListener('click', () => {
             store.set('theme.background', '');

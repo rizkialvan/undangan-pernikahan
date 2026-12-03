@@ -12,6 +12,7 @@ const BLOCKS = [
     { key: 'quotes', sel: '#quotes', label: 'Firman Allah' },
     { key: 'story', sel: '#story', label: 'Kisah cinta' },
     { key: 'date', sel: '#wedding-date', label: 'Tanggal & acara' },
+    { key: 'dresscode', sel: '#dresscode', label: 'Dress code' },
     { key: 'gallery', sel: '#gallery', label: 'Galeri' },
     { key: 'gift', sel: '#cms-gift-section', label: 'Hadiah / rekening' },
     { key: 'comment', sel: '#comment', label: 'Ucapan & RSVP' },
@@ -27,10 +28,23 @@ const normalize = (order) => {
     const list = Array.isArray(order) ? order.filter((k) => KEYS.includes(k)) : [];
     const unique = [...new Set(list)];
 
-    KEYS.forEach((key) => {
-        if (!unique.includes(key)) {
-            unique.push(key);
+    // Key baru disisipkan pada posisi bawaannya (mis. dresscode tepat setelah
+    // tanggal), bukan di akhir, supaya konten lama tidak berubah urutan aneh.
+    KEYS.forEach((key, index) => {
+        if (unique.includes(key)) {
+            return;
         }
+
+        let insertAt = 0;
+        for (let i = index - 1; i >= 0; i -= 1) {
+            const pos = unique.indexOf(KEYS[i]);
+            if (pos >= 0) {
+                insertAt = pos + 1;
+                break;
+            }
+        }
+
+        unique.splice(insertAt, 0, key);
     });
 
     return unique;

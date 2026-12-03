@@ -198,7 +198,12 @@ export const guest = (() => {
             root,
             transition: applied.cover?.transition ?? 'curtain',
             duration: applied.cover?.duration ?? 1200
-        }).finally(() => fx.start(effect));
+        }).finally(() => {
+            // Animasi reveal ditahan selama cover masih menutup layar supaya
+            // section pertama ikut beranimasi saat undangan benar-benar dibuka.
+            reveal.release();
+            fx.start(effect);
+        });
     };
 
     /**

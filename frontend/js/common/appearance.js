@@ -127,6 +127,18 @@ export const apply = (theme = {}) => {
 
     const reveal = reduced || animationOff ? 'none' : String(motion.reveal ?? 'fade-up');
     root.setAttribute('data-reveal', reveal);
+
+    // Variasi efek antar section + putar ulang saat elemen masuk layar lagi.
+    const variety = motion.variety === 'uniform' ? 'uniform' : 'auto';
+    const repeat = motion.repeat !== false;
+    const rawSections = motion.sections;
+    const sections = rawSections && typeof rawSections === 'object' && !Array.isArray(rawSections) ? rawSections : {};
+
+    root.setAttribute('data-reveal-variety', variety);
+    root.setAttribute('data-reveal-repeat', repeat ? '1' : '0');
+    root.setAttribute('data-reveal-sections', sections && Object.keys(sections).length
+        ? encodeURIComponent(JSON.stringify(sections))
+        : '');
     root.setAttribute('data-fx-cursor', !reduced && !animationOff && fx.cursor === 'sparkle' ? 'sparkle' : 'none');
     // Hati dekorasi (SVG inline di section) bisa disembunyikan dari CMS.
     root.setAttribute('data-inline-hearts', fx.inline_hearts === false ? 'off' : 'on');

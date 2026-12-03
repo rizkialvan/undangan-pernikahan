@@ -2325,6 +2325,54 @@ code {
     color: var(--ink);
 }
 
+/* Pratinjau animasi muncul di panel Gerak.
+   Halaman admin tidak memuat theme.css (milik halaman tamu), jadi aturan .rv
+   di bawah ini adalah salinan yang di-scope ke .theme-demo supaya tombol
+   "Putar contoh" benar-benar memperlihatkan gerakan. */
+.theme-demo .rv {
+    opacity: 0;
+    transition:
+        opacity var(--demo-ms, 900ms) var(--demo-ease, cubic-bezier(.16, 1, .3, 1)) var(--rv-delay, 0ms),
+        transform var(--demo-ms, 900ms) var(--demo-ease, cubic-bezier(.16, 1, .3, 1)) var(--rv-delay, 0ms),
+        filter var(--demo-ms, 900ms) var(--demo-ease, cubic-bezier(.16, 1, .3, 1)) var(--rv-delay, 0ms),
+        clip-path var(--demo-ms, 900ms) var(--demo-ease, cubic-bezier(.16, 1, .3, 1)) var(--rv-delay, 0ms);
+}
+
+.theme-demo .rv-fade-up { transform: translate3d(0, 28px, 0); }
+.theme-demo .rv-fade-down { transform: translate3d(0, -28px, 0); }
+.theme-demo .rv-rise { transform: translate3d(0, 74px, 0); }
+.theme-demo .rv-slide-right { transform: translate3d(-28px, 0, 0); }
+.theme-demo .rv-slide-left { transform: translate3d(28px, 0, 0); }
+.theme-demo .rv-zoom { transform: scale(.94); }
+.theme-demo .rv-zoom-out { transform: scale(1.08); }
+.theme-demo .rv-blur { filter: blur(10px); }
+.theme-demo .rv-mask { clip-path: inset(0 0 100% 0); }
+.theme-demo .rv-mask-left { clip-path: inset(0 100% 0 0); }
+.theme-demo .rv-mask-right { clip-path: inset(0 0 0 100%); }
+.theme-demo .rv-flip {
+    transform: perspective(1000px) rotateX(-24deg) translate3d(0, 18px, 0);
+    transform-origin: 50% 0;
+}
+.theme-demo .rv-rotate { transform: rotate(-3.5deg) translate3d(0, 26px, 0) scale(.965); }
+
+.theme-demo .rv.is-revealed {
+    opacity: 1;
+    transform: none;
+    filter: none;
+    clip-path: inset(0 0 0 0);
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .theme-demo .rv,
+    .theme-demo .rv.is-revealed {
+        opacity: 1 !important;
+        transform: none !important;
+        filter: none !important;
+        clip-path: none !important;
+        transition: none !important;
+    }
+}
+
 .overlay-preview {
     display: flex;
     align-items: center;
