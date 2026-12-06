@@ -31,8 +31,9 @@ export const normalizePhone = (raw) => {
 export const toJid = (phone) => `${normalizePhone(phone)}@s.whatsapp.net`;
 
 export class Wasession {
-    constructor(userId) {
+    constructor(userId, name = 'default') {
         this.userId = Number(userId);
+        this.name = name;
         this.sock = null;
         this.status = 'disconnected';
         this.qr = null;
@@ -40,7 +41,9 @@ export class Wasession {
         this.lastError = null;
         this.retry = 0;
         this.starting = false;
-        this.dir = path.join(config.authDir, String(this.userId));
+        const base = path.join(config.authDir, String(this.userId));
+        // 'default' tetap di folder lama supaya sesi yang sudah ada tidak hilang.
+        this.dir = name === 'default' ? base : path.join(base, name);
     }
 
     hasAuth() {
@@ -53,7 +56,7 @@ export class Wasession {
 
     async persist(patch) {
         try {
-            await saveSession(this.userId, patch);
+            await saveSession(this.userId, this.name, patch);
         } catch (err) {
             console.error('[session] gagal simpan status', err.message);
         }
@@ -247,14 +250,16 @@ export class Wasession {
 
 const sessions = new Map();
 
-export const getSession = (userId) => {
-    const id = Number(userId);
+const keyOf = (userId, name) => `${Number(userId)}:${name || 'default'}`;
 
-    if (!sessions.has(id)) {
-        sessions.set(id, new Wasession(id));
+export const getSession = (userId, name = 'default') => {
+    const key = keyOf(userId, name);
+
+    if (!sessions.has(key)) {
+        sessions.set(key, new Wasession(userId, name));
     }
 
-    return sessions.get(id);
+    return sessions.get(key);
 };
 
 export const allSessions = () => [...sessions.values()];

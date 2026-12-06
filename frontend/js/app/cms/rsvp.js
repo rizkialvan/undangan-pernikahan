@@ -63,7 +63,7 @@ export const rsvpPanel = (ctx) => {
             <div class="cmt-head">
                 <div>
                     <div class="cmt-name">${esc(c.name)} ${c.is_admin ? '<span class="badge">Mempelai</span>' : ''}</div>
-                    <div class="cmt-sub">${esc(c.created_at ?? '')}</div>
+                    <div class="cmt-sub">${esc(ui.fmtDate(c.created_at, true))}</div>
                 </div>
                 ${presenceBadge(c.presence)}
             </div>
@@ -77,7 +77,7 @@ export const rsvpPanel = (ctx) => {
             <div class="cmt-head">
                 <div>
                     <div class="cmt-name">${esc(c.name)} ${c.is_admin ? '<span class="badge">Mempelai</span>' : ''}</div>
-                    <div class="cmt-sub">${esc(c.created_at ?? '')}</div>
+                    <div class="cmt-sub">${esc(ui.fmtDate(c.created_at, true))}</div>
                 </div>
                 ${presenceBadge(c.presence)}
             </div>

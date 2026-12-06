@@ -653,6 +653,11 @@ export const panels = (() => {
                     <div class="input-group" style="max-width:360px;flex:1;">
                         <input class="input" data-search placeholder="Cari nama, kategori, atau nomor…">
                     </div>
+                    <select class="select" data-side-filter style="max-width:150px;" aria-label="Filter sisi tamu">
+                        <option value="">Semua sisi</option>
+                        <option value="pria">Pria</option>
+                        <option value="wanita">Wanita</option>
+                    </select>
                     <div class="row" style="gap:6px;">
                         <button class="btn btn-sm" data-export>${icon('download', 13)} Export CSV</button>
                         <button class="btn btn-sm" data-wa-all>${icon('whatsapp', 13)} Kirim ke semua</button>
@@ -671,6 +676,7 @@ export const panels = (() => {
         mount(root) {
             const holder = root.querySelector('[data-table]');
             let query = '';
+            let sideFilter = '';
             let timer = null;
 
             const sendWa = async (targets) => {
@@ -681,12 +687,19 @@ export const panels = (() => {
                     return;
                 }
 
+                const missing = withPhone.filter((g) => g.side !== 'pria' && g.side !== 'wanita');
+
+                if (missing.length > 0) {
+                    ui.toast(`${missing.length} tamu belum punya sisi (pria/wanita). Lengkapi dulu di Edit Tamu.`, 'error');
+                    return;
+                }
+
                 const single = withPhone.length === 1;
                 const ok = await ui.confirm({
                     title: single ? 'Kirim undangan?' : `Kirim ke ${withPhone.length} tamu?`,
                     message: single
-                        ? `Undangan langsung dikirim sekarang ke ${withPhone[0].name} (${withPhone[0].phone}).`
-                        : `${withPhone.length} tamu akan dikirimi berurutan dengan jeda tetap antar pesan.`,
+                        ? `Undangan langsung dikirim ke ${withPhone[0].name} (${withPhone[0].phone}) dari nomor ${withPhone[0].side === 'pria' ? 'mempelai pria' : 'mempelai wanita'}.`
+                        : `${withPhone.length} tamu akan dikirimi berurutan dari nomor mempelai sesuai sisi masing-masing, dengan jeda tetap antar pesan.`,
                     confirmLabel: single ? 'Kirim sekarang' : 'Mulai kirim'
                 });
 
@@ -709,7 +722,10 @@ export const panels = (() => {
 
             const load = async () => {
                 try {
-                    const data = await api.guests(query ? `q=${encodeURIComponent(query)}&per=200` : 'per=200');
+                    const params = new URLSearchParams({ per: '200' });
+                    if (query) params.set('q', query);
+                    if (sideFilter) params.set('side', sideFilter);
+                    const data = await api.guests(params.toString());
                     const items = data.items ?? [];
 
                     if (items.length === 0) {
@@ -720,7 +736,7 @@ export const panels = (() => {
                     holder.innerHTML = `
                         <div class="table-wrap" style="border:0;">
                             <table>
-                                <thead><tr><th style="width:26px;"><input type="checkbox" data-check-all aria-label="Pilih semua"></th><th>Nama</th><th>Kategori</th><th>WhatsApp</th><th>Dibuka</th><th>RSVP</th><th></th></tr></thead>
+                                <thead><tr><th style="width:26px;"><input type="checkbox" data-check-all aria-label="Pilih semua"></th><th>Nama</th><th>Sisi</th><th>Kategori</th><th>WhatsApp</th><th>Dibuka</th><th>RSVP</th><th></th></tr></thead>
                                 <tbody>
                                     ${items.map((g) => `
                                         <tr data-id="${g.id}">
@@ -729,6 +745,11 @@ export const panels = (() => {
                                                 <div class="cell-name">${esc(g.name)}</div>
                                                 <div class="cell-sub">${esc(g.link).slice(0, 44)}…</div>
                                             </td>
+                                            <td>${g.side === 'pria'
+                                                ? '<span class="badge is-gold">Pria</span>'
+                                                : g.side === 'wanita'
+                                                    ? '<span class="badge is-green">Wanita</span>'
+                                                    : '<span class="badge is-red">Belum</span>'}</td>
                                             <td>${g.category ? `<span class="badge is-grey">${esc(g.category)}</span>` : '<span class="muted">—</span>'}</td>
                                             <td>${esc(g.phone ?? '—')}</td>
                                             <td>${g.opened_at
@@ -807,12 +828,19 @@ export const panels = (() => {
                     subtitle: item ? item.name : 'Satu tamu = satu link undangan personal',
                     body: `
                         <label class="field"><span class="label">Nama tamu</span><input class="input" data-name value="${esc(item?.name ?? '')}" maxlength="120" placeholder="Budi Santoso"></label>
+                        <label class="field"><span class="label">Sisi tamu</span>
+                            <select class="select" data-side>
+                                <option value="" ${!item?.side ? 'selected' : ''}>Belum ditentukan</option>
+                                <option value="pria" ${item?.side === 'pria' ? 'selected' : ''}>Mempelai Pria</option>
+                                <option value="wanita" ${item?.side === 'wanita' ? 'selected' : ''}>Mempelai Wanita</option>
+                            </select>
+                        </label>
                         <div class="grid grid-2">
                             <label class="field"><span class="label">Kategori</span><input class="input" data-category value="${esc(item?.category ?? '')}" maxlength="60" placeholder="Keluarga / Kantor"></label>
                             <label class="field"><span class="label">WhatsApp</span><input class="input" data-phone value="${esc(item?.phone ?? '')}" maxlength="30" placeholder="0812xxxx"></label>
                         </div>
                         <label class="field"><span class="label">Catatan</span><textarea class="textarea" rows="2" maxlength="300" data-note>${esc(item?.note ?? '')}</textarea></label>
-                        <div class="hint">Link personal memakai format <code>?to=Nama&g=slug</code>, sehingga RSVP tamu otomatis tercatat.</div>
+                        <div class="hint">Sisi menentukan nomor pengirim: tamu pria dikirim dari nomor mempelai pria, tamu wanita dari nomor mempelai wanita.</div>
                     `,
                     foot: `<button class="btn btn-ghost" data-close>Batal</button><button class="btn btn-gold" data-save>${icon('check', 14)} Simpan</button>`
                 });
@@ -820,6 +848,7 @@ export const panels = (() => {
                 d.foot.querySelector('[data-save]').addEventListener('click', async () => {
                     const payload = {
                         name: d.body.querySelector('[data-name]').value.trim(),
+                        side: d.body.querySelector('[data-side]').value || null,
                         category: d.body.querySelector('[data-category]').value.trim() || null,
                         phone: d.body.querySelector('[data-phone]').value.trim() || null,
                         note: d.body.querySelector('[data-note]').value.trim() || null
@@ -859,7 +888,7 @@ export const panels = (() => {
             root.querySelector('[data-wa-all]')?.addEventListener('click', async () => {
                 const ok = await ui.confirm({
                     title: 'Kirim ke semua tamu?',
-                    message: 'Semua tamu yang punya nomor dan belum pernah dikirimi akan dikirim berurutan dengan jeda tetap antar pesan. Kalau hanya ada 1 penerima, pesan langsung dikirim.',
+                    message: 'Semua tamu yang punya nomor, sudah diberi sisi, dan belum pernah dikirimi akan dikirim dari nomor mempelai masing-masing, berurutan dengan jeda tetap. Kalau hanya ada 1 penerima, pesan langsung dikirim.',
                     confirmLabel: 'Mulai kirim'
                 });
 
@@ -883,6 +912,11 @@ export const panels = (() => {
                     query = search.value.trim();
                     load();
                 }, 280);
+            });
+
+            root.querySelector('[data-side-filter]')?.addEventListener('change', (e) => {
+                sideFilter = e.target.value;
+                load();
             });
 
             load();
@@ -1380,17 +1414,22 @@ export const panels = (() => {
         };
     };
 
-    /* ---------- WhatsApp: sesi, antrean, pengaturan anti-blokir ---------- */
+    /* ---------- WhatsApp: dua nomor (pria/wanita), antrean per nomor ---------- */
+
+    const WA_SESSIONS = [
+        { name: 'pria', label: 'Mempelai Pria' },
+        { name: 'wanita', label: 'Mempelai Wanita' }
+    ];
 
     const waPanel = () => ({
         title: 'Kirim WhatsApp',
-        subtitle: 'Sesi WhatsApp, antrean kirim, dan proteksi anti-blokir',
+        subtitle: 'Nomor mempelai pria & wanita, antrean per nomor, proteksi anti-blokir',
         html: '<div data-wa-root><div class="skeleton" style="height:180px"></div></div>',
         mount(root) {
             const holder = root.querySelector('[data-wa-root]');
             let timer = null;
 
-            const fmt = (v) => (v ? String(v).replace('T', ' ').slice(0, 16) : '—');
+            const fmt = (v) => (v ? ui.fmtDate(v, true) : '—');
 
             const badge = (s) => {
                 const map = {
@@ -1412,9 +1451,9 @@ export const panels = (() => {
                 </div>
             `;
 
-            const openQr = () => {
+            const openQr = (name, label) => {
                 const d = ui.drawer({
-                    title: 'Scan QR WhatsApp',
+                    title: 'Scan QR — ' + label,
                     subtitle: 'WhatsApp → Perangkat Tertaut → Tautkan perangkat',
                     body: `
                         <div style="text-align:center;">
@@ -1432,12 +1471,12 @@ export const panels = (() => {
 
                 const tick = async () => {
                     try {
-                        const res = await api.waQr();
+                        const res = await api.waQr(name);
 
                         if (res.status === 'connected') {
                             clearInterval(timer);
                             d.close();
-                            ui.toast('WhatsApp terhubung');
+                            ui.toast(label + ' terhubung');
                             render();
                             return;
                         }
@@ -1476,10 +1515,11 @@ export const panels = (() => {
                     box.innerHTML = `
                         <div class="table-wrap" style="border:0;">
                             <table>
-                                <thead><tr><th>Tamu</th><th>Nomor</th><th>Status</th><th>Waktu</th><th>Catatan</th></tr></thead>
+                                <thead><tr><th>Dari</th><th>Tamu</th><th>Nomor</th><th>Status</th><th>Waktu</th><th>Catatan</th></tr></thead>
                                 <tbody>
                                     ${items.map((m) => `
                                         <tr>
+                                            <td class="muted tiny">${esc(m.session_label ?? m.session_name ?? '—')}</td>
                                             <td>${esc(m.name ?? '—')}</td>
                                             <td>${esc(m.phone ?? '—')}</td>
                                             <td><span class="badge ${cls(m.status)}">${esc(m.status)}</span></td>
@@ -1497,42 +1537,55 @@ export const panels = (() => {
             };
 
             const wire = () => {
-                holder.querySelector('[data-connect]')?.addEventListener('click', async (e) => {
-                    const btn = e.currentTarget;
-                    btn.disabled = true;
+                holder.querySelectorAll('[data-connect]').forEach((btn) => {
+                    btn.addEventListener('click', async () => {
+                        const name = btn.getAttribute('data-connect');
+                        const label = btn.getAttribute('data-label') || name;
 
-                    try {
-                        await api.waStart();
-                        openQr();
-                    } catch (err) {
-                        ui.toast(err.message, 'error');
-                    } finally {
-                        btn.disabled = false;
-                    }
+                        if (btn.getAttribute('data-status') === 'connected') {
+                            ui.toast(label + ' sudah terhubung');
+                            return;
+                        }
+
+                        btn.disabled = true;
+
+                        try {
+                            await api.waStart(name);
+                            openQr(name, label);
+                        } catch (err) {
+                            ui.toast(err.message, 'error');
+                        } finally {
+                            btn.disabled = false;
+                        }
+                    });
                 });
 
-                holder.querySelector('[data-logout]')?.addEventListener('click', async () => {
-                    const ok = await ui.confirm({
-                        title: 'Logout sesi WhatsApp?',
-                        message: 'Perangkat tertaut akan dilepas. Untuk mengirim lagi, kamu harus scan QR ulang.',
-                        confirmLabel: 'Logout',
-                        danger: true
-                    });
-                    if (!ok) return;
+                holder.querySelectorAll('[data-logout]').forEach((btn) => {
+                    btn.addEventListener('click', async () => {
+                        const name = btn.getAttribute('data-logout');
+                        const label = btn.getAttribute('data-label') || name;
+                        const ok = await ui.confirm({
+                            title: 'Logout nomor ' + label + '?',
+                            message: 'Perangkat tertaut akan dilepas. Untuk mengirim lagi, kamu harus scan QR ulang.',
+                            confirmLabel: 'Logout',
+                            danger: true
+                        });
+                        if (!ok) return;
 
-                    try {
-                        await api.waLogout();
-                        ui.toast('Sesi di-logout');
-                        render();
-                    } catch (err) {
-                        ui.toast(err.message, 'error');
-                    }
+                        try {
+                            await api.waLogout(name);
+                            ui.toast('Sesi ' + label + ' di-logout');
+                            render();
+                        } catch (err) {
+                            ui.toast(err.message, 'error');
+                        }
+                    });
                 });
 
                 holder.querySelector('[data-cancel]')?.addEventListener('click', async () => {
                     const ok = await ui.confirm({
                         title: 'Batalkan antrean?',
-                        message: 'Semua pesan berstatus antre akan dibatalkan. Pesan yang sedang dikirim tetap lanjut.',
+                        message: 'Semua pesan berstatus antre (kedua nomor) akan dibatalkan. Pesan yang sedang dikirim tetap lanjut.',
                         confirmLabel: 'Batalkan antrean',
                         danger: true
                     });
@@ -1571,6 +1624,29 @@ export const panels = (() => {
                 holder.querySelector('[data-refresh]')?.addEventListener('click', loadLog);
             };
 
+            const connCard = (s) => `
+                <div class="card">
+                    <div class="card-head">
+                        <div><h2>${esc(s.label)}</h2><p>Nomor khusus tamu sisi ${esc(s.name)}.</p></div>
+                        ${badge(s.status)}
+                    </div>
+                    <div class="row" style="gap:18px;flex-wrap:wrap;align-items:center;">
+                        <div><div class="muted tiny">Nomor</div><div><strong>${esc(s.phone ?? '—')}</strong></div></div>
+                        <div><div class="muted tiny">Terhubung sejak</div><div>${esc(fmt(s.connected_at))}</div></div>
+                    </div>
+                    <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(110px,1fr));gap:8px;margin-top:12px;">
+                        ${tile('Antrean', s.stats?.queued ?? 0)}
+                        ${tile('Terkirim hari ini', s.stats?.sent_today ?? 0)}
+                        ${tile('Sisa kuota', s.stats?.remaining_today ?? 0)}
+                    </div>
+                    ${s.last_error ? `<p class="tiny" style="color:var(--red);margin-top:10px;">${esc(s.last_error)}</p>` : ''}
+                    <div class="row" style="gap:8px;margin-top:14px;flex-wrap:wrap;">
+                        <button class="btn btn-sm btn-gold" data-connect="${esc(s.name)}" data-label="${esc(s.label)}" data-status="${esc(s.status)}">${icon('whatsapp', 13)} ${s.status === 'connected' ? 'Sesi aktif' : 'Hubungkan / Tampilkan QR'}</button>
+                        <button class="btn btn-sm" data-logout="${esc(s.name)}" data-label="${esc(s.label)}">Logout</button>
+                    </div>
+                </div>
+            `;
+
             const render = async () => {
                 let data = null;
 
@@ -1581,49 +1657,40 @@ export const panels = (() => {
                     return;
                 }
 
-                const s = data.session ?? {};
+                const list = Array.isArray(data.sessions) && data.sessions.length
+                    ? data.sessions
+                    : WA_SESSIONS.map((item) => ({ ...item, status: 'disconnected', stats: {} }));
                 const cfg = data.settings ?? {};
                 const st = data.stats ?? {};
                 const gw = data.gateway ?? {};
 
                 holder.innerHTML = `
-                    <div class="card">
-                        <div class="card-head">
-                            <div><h2>Koneksi WhatsApp</h2><p>Pairing lewat QR, sesi disimpan di server.</p></div>
-                            ${badge(s.status)}
-                        </div>
-                        <div class="row" style="gap:18px;flex-wrap:wrap;align-items:center;">
-                            <div><div class="muted tiny">Nomor</div><div><strong>${esc(s.phone ?? '—')}</strong></div></div>
-                            <div><div class="muted tiny">Terhubung sejak</div><div>${esc(fmt(s.connected_at))}</div></div>
-                            <div><div class="muted tiny">Gateway</div><div>${gw.ok ? 'online' : 'offline'}</div></div>
-                        </div>
-                        ${s.last_error ? `<p class="tiny" style="color:var(--red);margin-top:10px;">${esc(s.last_error)}</p>` : ''}
-                        <div class="row" style="gap:8px;margin-top:14px;flex-wrap:wrap;">
-                            <button class="btn btn-sm btn-gold" data-connect>${icon('whatsapp', 13)} ${s.status === 'connected' ? 'Sesi aktif' : 'Hubungkan / Tampilkan QR'}</button>
-                            <button class="btn btn-sm" data-cancel>Batalkan antrean</button>
-                            <button class="btn btn-sm" data-logout>Logout sesi</button>
-                        </div>
+                    <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:14px;">
+                        ${list.map(connCard).join('')}
                     </div>
 
                     <div class="card">
-                        <div class="card-head"><div><h2>Antrean &amp; Kuota</h2><p>Worker mengirim satu per satu dengan jeda acak.</p></div></div>
+                        <div class="card-head">
+                            <div><h2>Ringkasan Pengiriman</h2><p>Gabungan kedua nomor. Gateway: ${gw.ok ? 'online' : 'offline'}.</p></div>
+                            <button class="btn btn-sm" data-cancel>Batalkan antrean</button>
+                        </div>
                         <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:10px;">
                             ${tile('Antrean', st.queued ?? 0)}
                             ${tile('Terkirim hari ini', st.sent_today ?? 0)}
                             ${tile('Sisa kuota hari ini', st.remaining_today ?? 0)}
                             ${tile('Gagal', st.failed ?? 0)}
-                            ${tile('Dilewati', st.skipped ?? 0, 'nomor tidak valid/terdaftar')}
-                            ${tile('Estimasi', (st.eta_minutes ?? 0) + ' menit', 'untuk seluruh antrean')}
+                            ${tile('Dilewati', st.skipped ?? 0, 'nomor/sisi tidak valid')}
+                            ${tile('Estimasi', (st.eta_minutes ?? 0) + ' menit', 'kedua worker paralel')}
                         </div>
                     </div>
 
                     <div class="card">
-                        <div class="card-head"><div><h2>Pengaturan Pengiriman</h2><p>Template pesan dan batas anti-blokir.</p></div></div>
+                        <div class="card-head"><div><h2>Pengaturan Pengiriman</h2><p>Satu template untuk kedua nomor. Kuota harian dihitung per nomor.</p></div></div>
                         <label class="field"><span class="label">Template pesan</span><textarea class="textarea" rows="7" data-tpl>${esc(cfg.template ?? '')}</textarea></label>
                         <div class="hint">Placeholder: <code>{nama}</code> dan <code>{link}</code> — link personal unik per tamu.</div>
                         <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;">
                             <label class="field"><span class="label">Jeda antar pesan (detik)</span><input class="input" type="number" min="5" data-min value="${Number(cfg.delay_min ?? 10)}"></label>
-                            <label class="field"><span class="label">Kuota per hari</span><input class="input" type="number" data-cap value="${Number(cfg.daily_cap ?? 50)}"></label>
+                            <label class="field"><span class="label">Kuota per hari / nomor</span><input class="input" type="number" data-cap value="${Number(cfg.daily_cap ?? 50)}"></label>
                             <label class="field"><span class="label">Jam mulai</span><input class="input" type="number" data-hs value="${Number(cfg.hour_start ?? 8)}"></label>
                             <label class="field"><span class="label">Jam selesai</span><input class="input" type="number" data-he value="${Number(cfg.hour_end ?? 21)}"></label>
                         </div>
@@ -1638,7 +1705,7 @@ export const panels = (() => {
 
                     <div class="card" style="padding:0;overflow:hidden;">
                         <div class="card-head" style="padding:16px;">
-                            <div><h2>Log Pengiriman</h2><p>Pesan terakhir.</p></div>
+                            <div><h2>Log Pengiriman</h2><p>Pesan terakhir dan nomor pengirimnya.</p></div>
                             <button class="btn btn-sm" data-refresh>${icon('refresh', 13)} Muat ulang</button>
                         </div>
                         <div data-log><div class="skeleton" style="height:120px;margin:16px"></div></div>

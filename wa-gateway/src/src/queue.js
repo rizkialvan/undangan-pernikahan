@@ -25,11 +25,18 @@ const settings = async (userId) => {
     return { ...DEFAULT_SETTINGS, ...(row ?? {}) };
 };
 
-const sentToday = async (userId) => {
+const sentToday = async (userId, name) => {
+    // Kuota harian mengikuti hari WIB (container ini TZ=Asia/Jakarta), bukan UTC:
+    // 00:00 WIB = 17:00 UTC hari sebelumnya. Dikonversi eksplisit ke UTC karena
+    // kolom sent_at bertipe timestamp tanpa zona dan berisi jam UTC.
+    const start = new Date();
+    start.setHours(0, 0, 0, 0);
+
     const res = await query(
         `select count(*)::int as total from wa_messages
-         where user_id = $1 and status = 'sent' and sent_at >= date_trunc('day', now())`,
-        [userId],
+         where user_id = $1 and sender = $2 and status = 'sent'
+           and sent_at >= ($3::timestamptz AT TIME ZONE 'UTC')`,
+        [userId, name, start.toISOString()],
     );
 
     return res.rows[0]?.total ?? 0;
@@ -38,18 +45,18 @@ const sentToday = async (userId) => {
 /** Jeda tetap antar pesan (detik) — diambil dari delay_min. */
 const gapMsOf = (cfg) => Math.max(1000, Math.round(Number(cfg.delay_min ?? DEFAULT_SETTINGS.delay_min) * 1000));
 
-const pickJob = async (userId) => {
+const pickJob = async (userId, name) => {
     const res = await query(
         `update wa_messages set status = 'sending', updated_at = now()
          where id = (
              select id from wa_messages
-             where user_id = $1 and status = 'queued' and scheduled_at <= now()
+             where user_id = $1 and sender = $2 and status = 'queued' and scheduled_at <= now()
              order by id
              limit 1
              for update skip locked
          )
-         returning id, user_id, guest_id, phone, body, attempts`,
-        [userId],
+         returning id, user_id, guest_id, phone, body, attempts, sender`,
+        [userId, name],
     );
 
     return res.rows[0] ?? null;
@@ -115,9 +122,9 @@ const pauseAll = async (userId, reason) => {
 export const sendNow = async (session, userId, id) => {
     const claim = await query(
         `update wa_messages set status = 'sending', updated_at = now()
-         where id = $1 and user_id = $2 and status = 'queued'
-         returning id, user_id, guest_id, phone, body, attempts`,
-        [id, userId],
+         where id = $1 and user_id = $2 and sender = $3 and status = 'queued'
+         returning id, user_id, guest_id, phone, body, attempts, sender`,
+        [id, userId, session.name],
     );
 
     const job = claim.rows[0];
@@ -153,7 +160,7 @@ export const sendNow = async (session, userId, id) => {
         await markSent({ ...job, phone }, waId);
         session.lastSentAt = Date.now();
 
-        console.log(`[gateway ${userId}] send-now #${job.id} -> ${phone}`);
+        console.log(`[gateway ${userId}:${session.name}] send-now #${job.id} -> ${phone}`);
 
         return { ok: true, wa_id: waId, message_id: job.id };
     } catch (err) {
@@ -176,6 +183,7 @@ export const startWorker = (session) => {
     session.workerStarted = true;
 
     const userId = session.userId;
+    const sessionName = session.name;
     let consecutiveErrors = 0;
 
     const loop = async () => {
@@ -203,12 +211,12 @@ export const startWorker = (session) => {
                     continue;
                 }
 
-                if (await sentToday(userId) >= cfg.daily_cap) {
+                if (await sentToday(userId, sessionName) >= cfg.daily_cap) {
                     await sleep(120000);
                     continue;
                 }
 
-                const job = await pickJob(userId);
+                const job = await pickJob(userId, sessionName);
 
                 if (!job) {
                     await sleep(4000);
@@ -266,11 +274,11 @@ export const startWorker = (session) => {
                 consecutiveErrors = 0;
 
                 console.log(
-                    `[worker ${userId}] sent #${job.id} -> ${phone} (jeda ${Math.round(gapMs / 1000)}s)`,
+                    `[worker ${userId}:${sessionName}] sent #${job.id} -> ${phone} (jeda ${Math.round(gapMs / 1000)}s)`,
                 );
             } catch (err) {
                 consecutiveErrors += 1;
-                console.error(`[worker ${userId}] error:`, err.message);
+                console.error(`[worker ${userId}:${sessionName}] error:`, err.message);
 
                 const current = session.currentJob;
 

@@ -42,6 +42,10 @@ const ICONS = {
 
 export const ui = (() => {
 
+    // Timestamp dari API/DB disimpan dalam UTC. Panel CMS selalu menampilkan WIB
+    // supaya admin tidak melihat jam yang bergeser 7 jam.
+    const TIME_ZONE = 'Asia/Jakarta';
+
     const esc = (value) => String(value ?? '')
         .replace(/&/g, '&amp;')
         .replace(/</g, '&lt;')
@@ -58,15 +62,20 @@ export const ui = (() => {
             return '—';
         }
 
-        const d = new Date(String(value).replace(' ', 'T'));
+        // String dari DB: 'YYYY-MM-DD HH:mm:ss' (UTC, tanpa penanda zona).
+        // new Date() membacanya sebagai waktu lokal -> geser 7 jam. Tambahkan 'Z'
+        // bila belum ada offset, lalu render dalam WIB.
+        const raw = String(value).trim();
+        const zoned = /(?:Z|[+-]\d{2}:?\d{2})$/i.test(raw);
+        const d = new Date(zoned ? raw.replace(' ', 'T') : raw.replace(' ', 'T') + 'Z');
 
         if (Number.isNaN(d.getTime())) {
             return String(value);
         }
 
         return d.toLocaleString('id-ID', withTime
-            ? { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }
-            : { day: '2-digit', month: 'short', year: 'numeric' });
+            ? { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', timeZone: TIME_ZONE }
+            : { day: '2-digit', month: 'short', year: 'numeric', timeZone: TIME_ZONE });
     };
 
     const fmtBytes = (bytes) => {

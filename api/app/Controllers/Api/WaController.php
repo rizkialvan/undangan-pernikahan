@@ -17,10 +17,18 @@ use Core\Routing\Controller;
  * Jembatan CMS ↔ gateway WhatsApp (Baileys).
  * Semua endpoint butuh JWT admin (DashboardMiddleware).
  * Gateway hanya bisa dihubungi dari network internal Docker.
+ *
+ * Satu akun punya dua nomor: 'pria' dan 'wanita'. Tamu membawa kolom
+ * `side`; pengiriman selalu memakai nomor sesuai sisi tamu.
  */
 class WaController extends Controller
 {
     private const DEFAULT_TEMPLATE = "Assalamualaikum {nama} 🤍\n\nTanpa mengurangi rasa hormat, kami mengundang {nama} untuk hadir di acara pernikahan kami.\n\nDetail acara, lokasi, dan RSVP:\n{link}\n\nMerupakan suatu kebahagiaan bagi kami apabila Bapak/Ibu/Saudara berkenan hadir.\n\nTerima kasih 🙏";
+
+    private const SESSIONS = [
+        'pria' => 'Mempelai Pria',
+        'wanita' => 'Mempelai Wanita',
+    ];
 
     private JsonResponse $json;
 
@@ -97,16 +105,26 @@ class WaController extends Controller
         return $cached = substr(sha1($raw), 0, 8);
     }
 
-    private function sessionRow(): WaSession
+    /** Nama sesi yang sah, atau null bila tidak dikenal. */
+    private function sessionName(mixed $raw): string|null
     {
-        $row = WaSession::where('user_id', $this->userId())->where('name', 'default')->limit(1)->first();
+        $name = strtolower(trim((string) $raw));
+
+        return array_key_exists($name, self::SESSIONS) ? $name : null;
+    }
+
+    private function sessionRow(string $name): WaSession
+    {
+        $row = WaSession::where('user_id', $this->userId())->where('name', $name)->limit(1)->first();
 
         if (!$row->exist()) {
-            $row = WaSession::create([
+            WaSession::create([
                 'user_id' => $this->userId(),
-                'name' => 'default',
+                'name' => $name,
                 'status' => 'disconnected',
             ]);
+
+            $row = WaSession::where('user_id', $this->userId())->where('name', $name)->limit(1)->first();
         }
 
         return $row;
@@ -169,25 +187,65 @@ class WaController extends Controller
         return is_array($data) ? $data : ['ok' => false, 'error' => 'respons gateway tidak valid'];
     }
 
-    private function countStatus(string $status): int
+    private function countStatus(string $status, string|null $sessionName = null): int
+    {
+        $query = WaMessage::where('user_id', $this->userId())->where('status', $status);
+
+        if ($sessionName !== null) {
+            $query->where('sender', $sessionName);
+        }
+
+        $row = $query->count('id', 'total')->first();
+
+        return intval($row->total ?? 0);
+    }
+
+    private function sentToday(string $sessionName): int
     {
         $row = WaMessage::where('user_id', $this->userId())
-            ->where('status', $status)
+            ->where('sender', $sessionName)
+            ->where('status', 'sent')
+            ->where('sent_at', $this->todayStartUtc(), '>=')
             ->count('id', 'total')
             ->first();
 
         return intval($row->total ?? 0);
     }
 
-    private function sentToday(): int
+    /**
+     * Awal hari menurut WIB (00:00 WIB) sebagai string UTC, cocok untuk kolom
+     * `sent_at` yang bertipe timestamp tanpa zona dan berisi jam UTC.
+     */
+    private function todayStartUtc(): string
     {
-        $row = WaMessage::where('user_id', $this->userId())
-            ->where('status', 'sent')
-            ->where('sent_at', date('Y-m-d') . ' 00:00:00', '>=')
-            ->count('id', 'total')
-            ->first();
+        $wib = new \DateTimeImmutable('today', new \DateTimeZone('Asia/Jakarta'));
 
-        return intval($row->total ?? 0);
+        return $wib->setTimezone(new \DateTimeZone('UTC'))->format('Y-m-d H:i:s');
+    }
+
+    /** @return array<string, mixed> */
+    private function sessionPayload(WaSession $row, string $name, string $label): array
+    {
+        $settings = $this->settingsPayload($this->settingsRow());
+        $perDay = max(1, $settings['daily_cap']);
+        $sentToday = $this->sentToday($name);
+
+        return [
+            'name' => $name,
+            'label' => $label,
+            'status' => (string) ($row->status ?? 'disconnected'),
+            'phone' => $row->phone,
+            'connected_at' => $row->connected_at,
+            'last_error' => $row->last_error,
+            'stats' => [
+                'queued' => $this->countStatus('queued', $name),
+                'sent_today' => $sentToday,
+                'sent_total' => $this->countStatus('sent', $name),
+                'failed' => $this->countStatus('failed', $name),
+                'skipped' => $this->countStatus('skipped', $name),
+                'remaining_today' => max(0, $perDay - $sentToday),
+            ],
+        ];
     }
 
     /** @return array<string, mixed> */
@@ -206,21 +264,33 @@ class WaController extends Controller
 
     public function status(): JsonResponse
     {
-        $session = $this->sessionRow();
         $settings = $this->settingsPayload($this->settingsRow());
+        $sessions = [];
 
-        $perDay = max(1, $settings['daily_cap']);
-        $avgDelay = max(1, intval($settings['delay_min']));
+        foreach (self::SESSIONS as $name => $label) {
+            $sessions[] = $this->sessionPayload($this->sessionRow($name), $name, $label);
+        }
+
         $queued = $this->countStatus('queued');
-        $sentToday = $this->sentToday();
+        $sentToday = 0;
+        $connected = 0;
+
+        foreach ($sessions as $item) {
+            $sentToday += intval($item['stats']['sent_today'] ?? 0);
+
+            if (($item['status'] ?? '') === 'connected') {
+                $connected++;
+            }
+        }
+
+        $perDay = max(1, $settings['daily_cap']) * max(1, count(self::SESSIONS));
+        $avgDelay = max(1, intval($settings['delay_min']));
+        $workers = max(1, $connected);
 
         return $this->json->successOK([
-            'session' => [
-                'status' => (string) ($session->status ?? 'disconnected'),
-                'phone' => $session->phone,
-                'connected_at' => $session->connected_at,
-                'last_error' => $session->last_error,
-            ],
+            'sessions' => $sessions,
+            // Kompatibilitas dengan bundle CMS lama.
+            'session' => $sessions[0] ?? null,
             'settings' => $settings,
             'stats' => [
                 'queued' => $queued,
@@ -229,16 +299,30 @@ class WaController extends Controller
                 'failed' => $this->countStatus('failed'),
                 'skipped' => $this->countStatus('skipped'),
                 'remaining_today' => max(0, $perDay - $sentToday),
-                'eta_minutes' => $queued === 0 ? 0 : intval(ceil($queued * $avgDelay / 60)),
+                'eta_minutes' => $queued === 0 ? 0 : intval(ceil($queued * $avgDelay / 60 / $workers)),
             ],
             'gateway' => $this->gateway('GET', '/health'),
         ]);
     }
 
-    public function start(): JsonResponse
+    private function sessionFromRequest(Request $request, string $default = 'pria'): string|null
     {
-        $session = $this->sessionRow();
-        $res = $this->gateway('POST', '/session/' . $this->userId() . '/start');
+        $body = $this->body($request);
+        $raw = $body['name'] ?? $request->get('name', $default);
+
+        return $this->sessionName($raw);
+    }
+
+    public function start(Request $request): JsonResponse
+    {
+        $name = $this->sessionFromRequest($request);
+
+        if ($name === null) {
+            return $this->json->errorBadRequest(['Sesi WhatsApp tidak dikenal.']);
+        }
+
+        $session = $this->sessionRow($name);
+        $res = $this->gateway('POST', '/session/' . $this->userId() . '/' . $name . '/start');
 
         if (!($res['ok'] ?? false)) {
             return $this->json->errorBadRequest([$res['error'] ?? 'gagal memulai sesi WhatsApp']);
@@ -246,32 +330,48 @@ class WaController extends Controller
 
         $session->fill(['status' => (string) ($res['status'] ?? 'connecting')])->save();
 
-        return $this->json->successOK(['status' => (string) ($res['status'] ?? 'connecting')]);
+        return $this->json->successOK([
+            'name' => $name,
+            'status' => (string) ($res['status'] ?? 'connecting'),
+        ]);
     }
 
-    public function logout(): JsonResponse
+    public function logout(Request $request): JsonResponse
     {
-        $res = $this->gateway('POST', '/session/' . $this->userId() . '/logout');
+        $name = $this->sessionFromRequest($request);
+
+        if ($name === null) {
+            return $this->json->errorBadRequest(['Sesi WhatsApp tidak dikenal.']);
+        }
+
+        $res = $this->gateway('POST', '/session/' . $this->userId() . '/' . $name . '/logout');
 
         if (!($res['ok'] ?? false)) {
             return $this->json->errorBadRequest([$res['error'] ?? 'gagal logout sesi WhatsApp']);
         }
 
-        $session = $this->sessionRow();
+        $session = $this->sessionRow($name);
         $session->fill(['status' => 'disconnected', 'phone' => null, 'connected_at' => null])->save();
 
-        return $this->json->successOK(['status' => 'disconnected']);
+        return $this->json->successOK(['name' => $name, 'status' => 'disconnected']);
     }
 
-    public function qr(): JsonResponse
+    public function qr(Request $request): JsonResponse
     {
-        $res = $this->gateway('GET', '/session/' . $this->userId() . '/qr');
+        $name = $this->sessionFromRequest($request);
+
+        if ($name === null) {
+            return $this->json->errorBadRequest(['Sesi WhatsApp tidak dikenal.']);
+        }
+
+        $res = $this->gateway('GET', '/session/' . $this->userId() . '/' . $name . '/qr');
 
         if (!($res['ok'] ?? false)) {
             return $this->json->errorBadRequest([$res['error'] ?? 'QR tidak tersedia']);
         }
 
         return $this->json->successOK([
+            'name' => $name,
             'status' => (string) ($res['status'] ?? 'disconnected'),
             'phone' => $res['phone'] ?? null,
             'qr' => $res['qr'] ?? null,
@@ -335,6 +435,7 @@ class WaController extends Controller
             'id' => intval($guest->id),
             'name' => (string) $guest->name,
             'phone' => (string) ($guest->phone ?? ''),
+            'side' => (string) ($guest->side ?? ''),
             'link' => $this->link((string) $guest->name, (string) $guest->slug),
         ];
     }
@@ -366,9 +467,13 @@ class WaController extends Controller
      *
      * @param array<string, mixed> $extra
      */
-    private function sendDirect(int $messageId, int $queued, int $skipped, array $extra): JsonResponse
+    private function sendDirect(int $messageId, string $sessionName, int $queued, int $skipped, array $extra): JsonResponse
     {
-        $res = $this->gateway('POST', '/session/' . $this->userId() . '/send-now', ['id' => $messageId]);
+        $res = $this->gateway(
+            'POST',
+            '/session/' . $this->userId() . '/' . $sessionName . '/send-now',
+            ['id' => $messageId],
+        );
 
         if (!($res['ok'] ?? false)) {
             $error = (string) ($res['error'] ?? 'gagal mengirim WhatsApp');
@@ -382,6 +487,7 @@ class WaController extends Controller
             'queued' => $queued,
             'skipped' => $skipped,
             'message_id' => $messageId,
+            'session' => $sessionName,
             'wa_id' => $res['wa_id'] ?? null,
             'eta_minutes' => 0,
         ], $extra));
@@ -425,6 +531,20 @@ class WaController extends Controller
             return $this->json->errorBadRequest(['Tamu ini belum punya nomor WhatsApp']);
         }
 
+        $side = $this->sessionName($payload['side']);
+
+        if ($side === null) {
+            return $this->json->errorBadRequest(['Pilih sisi tamu (Mempelai Pria / Wanita) dulu di data tamu.']);
+        }
+
+        $session = $this->sessionRow($side);
+
+        if ((string) $session->status !== 'connected') {
+            return $this->json->errorBadRequest([
+                'Nomor ' . self::SESSIONS[$side] . ' belum terhubung. Hubungkan dulu di menu WhatsApp.',
+            ]);
+        }
+
         if ($this->inFlight($payload['id'])) {
             return $this->json->errorBadRequest(['Pesan untuk tamu ini sudah ada di antrean']);
         }
@@ -437,6 +557,7 @@ class WaController extends Controller
             'phone' => $payload['phone'],
             'body' => $this->renderTemplate($settings['template'], $payload),
             'status' => 'queued',
+            'sender' => $side,
             'scheduled_at' => date('Y-m-d H:i:s'),
         ]);
 
@@ -444,11 +565,12 @@ class WaController extends Controller
 
         // Kirim tunggal tanpa antrean: langsung kirim sekarang.
         if ($this->pendingCountExcept($messageId) === 0) {
-            return $this->sendDirect($messageId, 0, 0, []);
+            return $this->sendDirect($messageId, $side, 0, 0, []);
         }
 
         return $this->json->successOK([
             'queued' => 1,
+            'session' => $side,
             'message_id' => $messageId,
             'eta_minutes' => intval(ceil(max(1, intval($settings['delay_min'])) / 60)),
         ]);
@@ -489,7 +611,25 @@ class WaController extends Controller
         $queued = 0;
         $skipped = 0;
         $queuedIds = [];
-        $reasons = ['tanpa_nomor' => 0, 'sudah_terkirim' => 0, 'di_antrean' => 0];
+        $queuedSession = [];
+        $perSession = array_fill_keys(array_keys(self::SESSIONS), 0);
+        $sessionReady = [];
+        $reasons = [
+            'tanpa_nomor' => 0,
+            'sisi_belum_diset' => 0,
+            'nomor_belum_terhubung' => 0,
+            'sudah_terkirim' => 0,
+            'di_antrean' => 0,
+        ];
+
+        $readyFor = function (string $side) use (&$sessionReady): bool {
+            if (!array_key_exists($side, $sessionReady)) {
+                $row = WaSession::where('user_id', $this->userId())->where('name', $side)->limit(1)->first();
+                $sessionReady[$side] = $row->exist() && (string) $row->status === 'connected';
+            }
+
+            return $sessionReady[$side];
+        };
 
         foreach ($rows as $row) {
             $guestId = intval($row->id ?? 0);
@@ -503,6 +643,20 @@ class WaController extends Controller
             if ($phone === '') {
                 $skipped++;
                 $reasons['tanpa_nomor']++;
+                continue;
+            }
+
+            $side = $this->sessionName($row->side ?? '');
+
+            if ($side === null) {
+                $skipped++;
+                $reasons['sisi_belum_diset']++;
+                continue;
+            }
+
+            if (!$readyFor($side)) {
+                $skipped++;
+                $reasons['nomor_belum_terhubung']++;
                 continue;
             }
 
@@ -539,34 +693,53 @@ class WaController extends Controller
                 'phone' => $phone,
                 'body' => $this->renderTemplate($template, $payload),
                 'status' => 'queued',
+                'sender' => $side,
                 'scheduled_at' => date('Y-m-d H:i:s'),
             ]);
 
             $queuedIds[] = intval($created->id);
+            $queuedSession[] = $side;
+            $perSession[$side]++;
             $queued++;
         }
 
         $avgDelay = max(1, intval($settings['delay_min']));
-        $remainingToday = max(0, $settings['daily_cap'] - $this->sentToday());
+        $remainingToday = 0;
+
+        foreach (array_keys(self::SESSIONS) as $name) {
+            $remainingToday += max(0, $settings['daily_cap'] - $this->sentToday($name));
+        }
+
         $throughput = max(1, min($queued, $remainingToday));
+        $base = [
+            'skipped' => $skipped,
+            'reasons' => $reasons,
+            'per_session' => $perSession,
+            'remaining_today' => $remainingToday,
+        ];
 
         // Hanya 1 penerima (pilih 1 tamu / 1 yang lolos filter): kirim langsung.
         if (count($queuedIds) === 1 && $this->pendingCountExcept($queuedIds[0]) === 0) {
-            return $this->sendDirect($queuedIds[0], 0, $skipped, [
-                'reasons' => $reasons,
-                'remaining_today' => $remainingToday,
+            return $this->sendDirect($queuedIds[0], $queuedSession[0], 0, $skipped, array_merge($base, [
                 'spillover_days' => 0,
-            ]);
+            ]));
         }
 
-        return $this->json->successOK([
+        $workers = 0;
+
+        foreach (array_keys(self::SESSIONS) as $name) {
+            if ($readyFor($name)) {
+                $workers++;
+            }
+        }
+
+        $workers = max(1, $workers);
+
+        return $this->json->successOK(array_merge($base, [
             'queued' => $queued,
-            'skipped' => $skipped,
-            'reasons' => $reasons,
-            'remaining_today' => $remainingToday,
-            'eta_minutes' => $queued === 0 ? 0 : intval(ceil($queued * $avgDelay / 60)),
-            'spillover_days' => $queued > $throughput ? intval(ceil(($queued - $throughput) / max(1, $settings['daily_cap']))) : 0,
-        ]);
+            'eta_minutes' => $queued === 0 ? 0 : intval(ceil($queued * $avgDelay / 60 / $workers)),
+            'spillover_days' => $queued > $throughput ? intval(ceil(($queued - $throughput) / max(1, $settings['daily_cap'] * 2))) : 0,
+        ]));
     }
 
     public function cancelQueue(): JsonResponse
@@ -590,7 +763,7 @@ class WaController extends Controller
         $per = max(5, min(100, intval($request->get('per', 30))));
 
         $rows = WaMessage::where('user_id', $this->userId())
-            ->select(['id', 'guest_id', 'phone', 'status', 'attempts', 'error', 'sent_at', 'created_at'])
+            ->select(['id', 'guest_id', 'phone', 'status', 'attempts', 'error', 'sent_at', 'created_at', 'sender'])
             ->orderBy('id', 'DESC')
             ->limit($per)
             ->get();
@@ -609,22 +782,32 @@ class WaController extends Controller
                 'error' => $row->error,
                 'sent_at' => $row->sent_at,
                 'created_at' => $row->created_at,
+                'session_name' => (string) ($row->sender ?? 'default'),
+                'session_label' => self::SESSIONS[(string) ($row->sender ?? '')] ?? 'Nomor utama',
                 'name' => null,
+                'side' => null,
             ];
         }
 
         $guestIds = array_values(array_filter($guestIds));
 
         if ($guestIds !== []) {
-            $names = [];
-            $guests = Guest::where('user_id', $this->userId())->select(['id', 'name'])->whereIn('id', $guestIds)->get();
+            $info = [];
+            $guests = Guest::where('user_id', $this->userId())
+                ->select(['id', 'name', 'side'])
+                ->whereIn('id', $guestIds)
+                ->get();
 
             foreach ($guests as $guest) {
-                $names[intval($guest->id)] = (string) $guest->name;
+                $info[intval($guest->id)] = [
+                    'name' => (string) $guest->name,
+                    'side' => (string) ($guest->side ?? ''),
+                ];
             }
 
             foreach ($items as &$item) {
-                $item['name'] = $names[$item['guest_id']] ?? null;
+                $item['name'] = $info[$item['guest_id']]['name'] ?? null;
+                $item['side'] = $info[$item['guest_id']]['side'] ?? null;
             }
             unset($item);
         }

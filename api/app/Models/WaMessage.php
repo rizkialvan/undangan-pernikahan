@@ -19,6 +19,7 @@ final class WaMessage extends Model
         'jid',
         'body',
         'status',
+        'sender',
         'attempts',
         'error',
         'wa_message_id',

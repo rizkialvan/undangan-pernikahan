@@ -114,10 +114,15 @@ class GuestController extends Controller
     {
         $userId = intval(Auth::id());
         $search = trim((string) $request->get('q', ''));
+        $side = strtolower(trim((string) $request->get('side', '')));
         $per = max(5, min(200, intval($request->get('per', 50))));
         $page = max(1, intval($request->get('page', 1)));
 
         $query = Guest::where('user_id', $userId);
+
+        if (in_array($side, ['pria', 'wanita'], true)) {
+            $query->where('side', $side);
+        }
 
         if ($search !== '') {
             $like = '%' . $search . '%';
@@ -128,7 +133,13 @@ class GuestController extends Controller
             });
         }
 
-        $total = Guest::where('user_id', $userId)->count('id', 'total')->first();
+        $totalQuery = Guest::where('user_id', $userId);
+
+        if (in_array($side, ['pria', 'wanita'], true)) {
+            $totalQuery->where('side', $side);
+        }
+
+        $total = $totalQuery->count('id', 'total')->first();
         $rows = $query->orderBy('id', 'DESC')->limit($per)->offset(($page - 1) * $per)->get();
 
         $guests = [];
@@ -141,6 +152,7 @@ class GuestController extends Controller
                 'name' => $row->name,
                 'phone' => $row->phone,
                 'category' => $row->category,
+                'side' => $row->side,
                 'note' => $row->note,
                 'sent_at' => $row->sent_at,
                 'opened_at' => $row->opened_at,
@@ -176,11 +188,18 @@ class GuestController extends Controller
             'name' => ['required', 'str', 'trim', 'min:2', 'max:120'],
             'phone' => ['nullable', 'str', 'trim', 'max:30'],
             'category' => ['nullable', 'str', 'trim', 'max:60'],
+            'side' => ['nullable', 'str', 'trim', 'max:10'],
             'note' => ['nullable', 'str', 'trim', 'max:300'],
         ]);
 
         if ($valid->fails()) {
             return $this->json->errorBadRequest($valid->messages());
+        }
+
+        $side = strtolower(trim((string) ($valid->side ?? '')));
+
+        if ($side !== '' && !in_array($side, ['pria', 'wanita'], true)) {
+            return $this->json->errorBadRequest(['Sisi tamu harus pria atau wanita.']);
         }
 
         $userId = intval(Auth::id());
@@ -192,6 +211,7 @@ class GuestController extends Controller
             'name' => $name,
             'phone' => $valid->phone,
             'category' => $valid->category,
+            'side' => $side === '' ? null : $side,
             'note' => $valid->note,
         ]);
 
@@ -201,6 +221,7 @@ class GuestController extends Controller
             'name' => $guest->name,
             'phone' => $guest->phone,
             'category' => $guest->category,
+            'side' => $side === '' ? null : $side,
             'note' => $guest->note,
             'link' => $this->link($guest->name, $guest->slug),
             'rsvp' => null,
@@ -219,6 +240,7 @@ class GuestController extends Controller
             'name' => ['required', 'str', 'trim', 'min:2', 'max:120'],
             'phone' => ['nullable', 'str', 'trim', 'max:30'],
             'category' => ['nullable', 'str', 'trim', 'max:60'],
+            'side' => ['nullable', 'str', 'trim', 'max:10'],
             'note' => ['nullable', 'str', 'trim', 'max:300'],
         ]);
 
@@ -226,10 +248,17 @@ class GuestController extends Controller
             return $this->json->errorBadRequest($valid->messages());
         }
 
+        $side = strtolower(trim((string) ($valid->side ?? '')));
+
+        if ($side !== '' && !in_array($side, ['pria', 'wanita'], true)) {
+            return $this->json->errorBadRequest(['Sisi tamu harus pria atau wanita.']);
+        }
+
         $guest->fill([
             'name' => $valid->name,
             'phone' => $valid->phone,
             'category' => $valid->category,
+            'side' => $side === '' ? null : $side,
             'note' => $valid->note,
         ])->save();
 
@@ -239,6 +268,7 @@ class GuestController extends Controller
             'name' => $guest->name,
             'phone' => $guest->phone,
             'category' => $guest->category,
+            'side' => $side === '' ? null : $side,
             'note' => $guest->note,
             'link' => $this->link($guest->name, $guest->slug),
         ]);
@@ -286,13 +316,14 @@ class GuestController extends Controller
 
         $resource = $stream->getStream();
 
-        fputcsv($resource, ['nama', 'kategori', 'whatsapp', 'catatan', 'link_undangan', 'status_rsvp', 'ucapan', 'waktu_rsvp', 'dibuka', 'kunjungan']);
+        fputcsv($resource, ['nama', 'sisi', 'kategori', 'whatsapp', 'catatan', 'link_undangan', 'status_rsvp', 'ucapan', 'waktu_rsvp', 'dibuka', 'kunjungan']);
 
         foreach ($guests as $guest) {
             $data = $rsvp[intval($guest->id)] ?? null;
 
             fputcsv($resource, [
                 $guest->name,
+                $guest->side === 'pria' ? 'Pria' : ($guest->side === 'wanita' ? 'Wanita' : ''),
                 $guest->category,
                 $guest->phone,
                 $guest->note,

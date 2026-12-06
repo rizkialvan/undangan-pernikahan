@@ -28,12 +28,14 @@ const SESSION_TYPES = {
  * Cast eksplisit diperlukan karena Postgres tidak bisa menebak tipe
  * parameter yang nilainya null.
  */
-export const saveSession = async (userId, patch = {}) => {
+export const saveSession = async (userId, name = 'default', patch = {}) => {
+    const sessionName = String(name || 'default').slice(0, 40);
+
     await query(
         `insert into wa_sessions (user_id, name, status)
-         values ($1, 'default', 'disconnected')
+         values ($1, $2, 'disconnected')
          on conflict (user_id, name) do nothing`,
-        [userId],
+        [userId, sessionName],
     );
 
     const fields = [];
@@ -55,19 +57,19 @@ export const saveSession = async (userId, patch = {}) => {
         return;
     }
 
-    values.push(userId);
+    values.push(userId, sessionName);
     await query(
         `update wa_sessions set ${fields.join(', ')}, updated_at = now()
-         where user_id = $${i} and name = 'default'`,
+         where user_id = $${i} and name = $${i + 1}`,
         values,
     );
 };
 
-export const readSession = async (userId) => {
+export const readSession = async (userId, name = 'default') => {
     const res = await query(
-        `select user_id, phone, status, qr, qr_at, last_error, connected_at, updated_at
-         from wa_sessions where user_id = $1 and name = 'default'`,
-        [userId],
+        `select user_id, name, phone, status, qr, qr_at, last_error, connected_at, updated_at
+         from wa_sessions where user_id = $1 and name = $2`,
+        [userId, name],
     );
 
     return res.rows[0] ?? null;

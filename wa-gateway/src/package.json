@@ -9,7 +9,7 @@
     "start": "node src/index.js"
   },
   "dependencies": {
-    "@whiskeysockets/baileys": "6.7.24",
+    "@whiskeysockets/baileys": "^7.1.0",
     "express": "^4.21.2",
     "link-preview-js": "^3.0.0",
     "pg": "^8.13.1",

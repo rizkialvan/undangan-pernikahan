@@ -36,12 +36,29 @@ const userIdOf = (req) => {
     return id;
 };
 
-const prepare = (userId) => {
-    const session = getSession(userId);
+/**
+ * Satu user bisa punya beberapa nomor (mis. pria & wanita).
+ * Nama sesi dibatasi karakter aman karena dipakai sebagai nama folder auth.
+ */
+const sessionRefOf = (req) => {
+    const userId = userIdOf(req);
+    const name = String(req.params.name ?? 'default').toLowerCase();
+
+    if (!userId || !/^[a-z0-9_-]{1,20}$/.test(name)) {
+        return null;
+    }
+
+    return { userId, name };
+};
+
+const prepare = (ref) => {
+    const session = getSession(ref.userId, ref.name);
     startWorker(session);
 
     return session;
 };
+
+const badRef = (res) => res.status(400).json({ ok: false, error: 'user id / nama sesi tidak valid' });
 
 app.get('/health', async (_req, res) => {
     let db = 'ok';
@@ -55,17 +72,25 @@ app.get('/health', async (_req, res) => {
     res.json({ ok: db === 'ok', db, uptime: Math.round(process.uptime()) });
 });
 
-app.get('/session/:userId/status', async (req, res) => {
-    const userId = userIdOf(req);
+const STATUS_PATHS = ['/session/:userId/status', '/session/:userId/:name/status'];
+const QR_PATHS = ['/session/:userId/qr', '/session/:userId/:name/qr'];
+const START_PATHS = ['/session/:userId/start', '/session/:userId/:name/start'];
+const LOGOUT_PATHS = ['/session/:userId/logout', '/session/:userId/:name/logout'];
+const TEST_SEND_PATHS = ['/session/:userId/test-send', '/session/:userId/:name/test-send'];
+const SEND_NOW_PATHS = ['/session/:userId/send-now', '/session/:userId/:name/send-now'];
 
-    if (!userId) {
-        return res.status(400).json({ ok: false, error: 'user id tidak valid' });
+app.get(STATUS_PATHS, async (req, res) => {
+    const ref = sessionRefOf(req);
+
+    if (!ref) {
+        return badRef(res);
     }
 
-    const session = prepare(userId);
+    const session = prepare(ref);
 
     res.json({
         ok: true,
+        name: session.name,
         status: session.status,
         phone: session.phone,
         has_qr: Boolean(session.qr),
@@ -73,14 +98,14 @@ app.get('/session/:userId/status', async (req, res) => {
     });
 });
 
-app.get('/session/:userId/qr', async (req, res) => {
-    const userId = userIdOf(req);
+app.get(QR_PATHS, async (req, res) => {
+    const ref = sessionRefOf(req);
 
-    if (!userId) {
-        return res.status(400).json({ ok: false, error: 'user id tidak valid' });
+    if (!ref) {
+        return badRef(res);
     }
 
-    const session = prepare(userId);
+    const session = prepare(ref);
 
     if (session.status !== 'connected' && !session.qr && session.hasAuth()) {
         await session.start();
@@ -88,6 +113,7 @@ app.get('/session/:userId/qr', async (req, res) => {
 
     res.json({
         ok: true,
+        name: session.name,
         status: session.status,
         phone: session.phone,
         qr: await session.qrPng(),
@@ -95,49 +121,49 @@ app.get('/session/:userId/qr', async (req, res) => {
     });
 });
 
-app.post('/session/:userId/start', async (req, res) => {
-    const userId = userIdOf(req);
+app.post(START_PATHS, async (req, res) => {
+    const ref = sessionRefOf(req);
 
-    if (!userId) {
-        return res.status(400).json({ ok: false, error: 'user id tidak valid' });
+    if (!ref) {
+        return badRef(res);
     }
 
-    const session = prepare(userId);
+    const session = prepare(ref);
     const status = await session.start({ force: true });
 
-    res.json({ ok: true, status, phone: session.phone });
+    res.json({ ok: true, name: session.name, status, phone: session.phone });
 });
 
-app.post('/session/:userId/logout', async (req, res) => {
-    const userId = userIdOf(req);
+app.post(LOGOUT_PATHS, async (req, res) => {
+    const ref = sessionRefOf(req);
 
-    if (!userId) {
-        return res.status(400).json({ ok: false, error: 'user id tidak valid' });
+    if (!ref) {
+        return badRef(res);
     }
 
-    const session = prepare(userId);
+    const session = prepare(ref);
     await session.logout();
 
-    res.json({ ok: true, status: session.status });
+    res.json({ ok: true, name: session.name, status: session.status });
 });
 
 /**
  * Test kirim langsung (tanpa antrean) — dipakai untuk verifikasi koneksi.
  */
-app.post('/session/:userId/test-send', async (req, res) => {
-    const userId = userIdOf(req);
+app.post(TEST_SEND_PATHS, async (req, res) => {
+    const ref = sessionRefOf(req);
     const to = String(req.body?.to ?? '');
     const text = String(req.body?.text ?? '').slice(0, 4000);
 
-    if (!userId) {
-        return res.status(400).json({ ok: false, error: 'user id tidak valid' });
+    if (!ref) {
+        return badRef(res);
     }
 
     if (!normalizePhone(to) || !text) {
         return res.status(400).json({ ok: false, error: 'nomor/teks kosong' });
     }
 
-    const session = prepare(userId);
+    const session = prepare(ref);
 
     try {
         const id = await session.sendText(toJid(to), text);
@@ -151,20 +177,20 @@ app.post('/session/:userId/test-send', async (req, res) => {
  * Kirim satu pesan SEKARANG (tanpa menunggu antrean) — dipakai tombol kirim
  * per tamu. Body: { id: <wa_messages.id> }.
  */
-app.post('/session/:userId/send-now', async (req, res) => {
-    const userId = userIdOf(req);
+app.post(SEND_NOW_PATHS, async (req, res) => {
+    const ref = sessionRefOf(req);
     const id = Number(req.body?.id ?? 0);
 
-    if (!userId) {
-        return res.status(400).json({ ok: false, error: 'user id tidak valid' });
+    if (!ref) {
+        return badRef(res);
     }
 
     if (!Number.isInteger(id) || id <= 0) {
         return res.status(400).json({ ok: false, error: 'id pesan tidak valid' });
     }
 
-    const session = prepare(userId);
-    const result = await sendNow(session, userId, id);
+    const session = prepare(ref);
+    const result = await sendNow(session, ref.userId, id);
 
     return res.status(result.ok ? 200 : (result.code ?? 500)).json(result);
 });
@@ -172,10 +198,17 @@ app.post('/session/:userId/send-now', async (req, res) => {
 const boot = async () => {
     // Hidupkan kembali sesi yang punya kredensial tersimpan.
     try {
-        const rows = await query(`select user_id from wa_sessions where status in ('connected', 'qr', 'connecting')`);
+        // Ambil SEMUA pasangan (user, nomor) yang terdaftar, lalu hidupkan yang
+        // masih punya creds.json. Filter status lama membuat sesi tidak pernah
+        // pulih setelah restart biasa (saat stop, status tersimpan 'disconnected').
+        const rows = await query(
+            `select distinct user_id, name from wa_sessions
+             where name is not null and name <> ''
+             order by user_id, name`,
+        );
 
         for (const row of rows.rows) {
-            const session = prepare(row.user_id);
+            const session = prepare({ userId: row.user_id, name: row.name });
 
             if (session.hasAuth()) {
                 await session.start();

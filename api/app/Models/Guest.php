@@ -23,6 +23,7 @@ final class Guest extends Model
         'name',
         'phone',
         'category',
+        'side',
         'note',
         'sent_at',
         'opened_at',
