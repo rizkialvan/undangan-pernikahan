@@ -1,4 +1,5 @@
 import { api } from './api.js';
+import { store } from './store.js';
 import { ui } from './ui.js';
 
 const { esc, icon } = ui;
@@ -42,6 +43,26 @@ export const rsvpPanel = (ctx) => {
     const presenceBadge = (presence) => presence
         ? '<span class="badge is-green">Hadir</span>'
         : '<span class="badge is-red">Tidak hadir</span>';
+
+    /**
+     * Identitas mempelai yang boleh dipakai saat menulis/membalas ucapan.
+     * Sumber utama: nama pasangan di konten CMS (groom & bride), fallback ke
+     * nama profil admin yang sedang login. Batas 40 karakter mengikuti validasi API.
+     */
+    const replyIdentities = () => {
+        const names = [
+            store.get('couple.groom.name', ''),
+            store.get('couple.bride.name', ''),
+            state.me?.name ?? ''
+        ]
+            .map((name) => String(name ?? '').trim())
+            .filter(Boolean)
+            .map((name) => name.slice(0, 40));
+
+        const unique = [...new Set(names)];
+
+        return unique.length ? unique : ['Mempelai'];
+    };
 
     const actions = (c, isReply) => `
         <div class="cmt-actions">
@@ -257,10 +278,19 @@ export const rsvpPanel = (ctx) => {
             };
 
             const openReply = (parentUuid, parentName) => {
+                const identities = replyIdentities();
+                const preferred = identities.includes(state.me?.name) ? state.me.name : identities[0];
+
                 const d = ui.drawer({
                     title: 'Balas Ucapan',
                     subtitle: parentName ? `Kepada ${parentName}` : 'Tulis ucapan sebagai mempelai',
                     body: `
+                        ${identities.length > 1 ? `
+                        <label class="field"><span class="label">Balas sebagai</span>
+                            <select class="select" data-identity>
+                                ${identities.map((name) => `<option value="${esc(name)}" ${name === preferred ? 'selected' : ''}>${esc(name)}</option>`).join('')}
+                            </select>
+                        </label>` : ''}
                         <label class="field"><span class="label">Kehadiran</span>
                             <select class="select" data-presence>
                                 <option value="1" selected>Hadir</option>
@@ -270,7 +300,7 @@ export const rsvpPanel = (ctx) => {
                         <label class="field"><span class="label">Ucapan</span>
                             <textarea class="textarea" rows="4" maxlength="1000" data-comment placeholder="Terima kasih atas doa dan restunya…"></textarea>
                         </label>
-                        <div class="hint">Balasan tampil sebagai mempelai dan tidak bisa diedit tamu.</div>
+                        <div class="hint">Balasan tampil sebagai mempelai yang dipilih dan tidak bisa diedit tamu.</div>
                     `,
                     foot: `<button class="btn btn-ghost" data-close>Batal</button><button class="btn btn-gold" data-save>${icon('publish', 14)} Kirim</button>`
                 });
@@ -278,6 +308,7 @@ export const rsvpPanel = (ctx) => {
                 d.foot.querySelector('[data-save]').addEventListener('click', async () => {
                     const comment = d.body.querySelector('[data-comment]').value.trim();
                     const presence = d.body.querySelector('[data-presence]').value === '1';
+                    const identity = d.body.querySelector('[data-identity]')?.value || preferred;
 
                     if (!comment) {
                         ui.toast('Ucapan tidak boleh kosong', 'error');
@@ -287,7 +318,7 @@ export const rsvpPanel = (ctx) => {
                     try {
                         await api.createComment({
                             id: parentUuid ?? null,
-                            name: state.me?.name ?? 'Mempelai',
+                            name: identity,
                             presence,
                             comment,
                             gif_id: null
