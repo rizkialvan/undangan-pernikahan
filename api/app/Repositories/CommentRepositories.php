@@ -70,7 +70,10 @@ class CommentRepositories implements CommentContract
             foreach ($comments as $comment) {
                 $comment->comments = isset($grouped[$comment->uuid]) ? $buildTree($grouped[$comment->uuid]) : [];
 
-                if ($comment->is_admin) {
+                // Balasan mempelai bisa ditulis atas nama mempelai pria atau
+                // wanita, jadi pakai nama yang tersimpan dari CMS. Nama akun
+                // hanya jadi fallback untuk balasan lama yang namanya kosong.
+                if ($comment->is_admin && trim((string) $comment->name) === '') {
                     $comment->name = $user_name;
                 }
 

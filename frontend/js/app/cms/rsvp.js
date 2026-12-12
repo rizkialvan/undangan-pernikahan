@@ -48,20 +48,37 @@ export const rsvpPanel = (ctx) => {
      * Identitas mempelai yang boleh dipakai saat menulis/membalas ucapan.
      * Sumber utama: nama pasangan di konten CMS (groom & bride), fallback ke
      * nama profil admin yang sedang login. Batas 40 karakter mengikuti validasi API.
+     * Nama akun tidak dicampur ke daftar selama nama mempelai sudah ada, supaya
+     * pilihan "pria/wanita" tidak tertukar dengan nama pemilik akun.
      */
     const replyIdentities = () => {
-        const names = [
-            store.get('couple.groom.name', ''),
-            store.get('couple.bride.name', ''),
-            state.me?.name ?? ''
-        ]
-            .map((name) => String(name ?? '').trim())
-            .filter(Boolean)
-            .map((name) => name.slice(0, 40));
+        const person = (key, label) => {
+            const name = String(store.get(`couple.${key}.name`, '') ?? '').trim().slice(0, 40);
 
-        const unique = [...new Set(names)];
+            return name ? { name, label: `${label} · ${name}` } : null;
+        };
 
-        return unique.length ? unique : ['Mempelai'];
+        const list = [person('groom', 'Mempelai Pria'), person('bride', 'Mempelai Wanita')]
+            .filter(Boolean);
+
+        const seen = new Set();
+        const unique = list.filter((item) => {
+            if (seen.has(item.name)) {
+                return false;
+            }
+
+            seen.add(item.name);
+
+            return true;
+        });
+
+        if (unique.length) {
+            return unique;
+        }
+
+        const fallback = String(state.me?.name ?? '').trim().slice(0, 40);
+
+        return [{ name: fallback || 'Mempelai', label: fallback ? `Mempelai · ${fallback}` : 'Mempelai' }];
     };
 
     const actions = (c, isReply) => `
@@ -279,7 +296,7 @@ export const rsvpPanel = (ctx) => {
 
             const openReply = (parentUuid, parentName) => {
                 const identities = replyIdentities();
-                const preferred = identities.includes(state.me?.name) ? state.me.name : identities[0];
+                const preferred = identities[0].name;
 
                 const d = ui.drawer({
                     title: 'Balas Ucapan',
@@ -288,9 +305,11 @@ export const rsvpPanel = (ctx) => {
                         ${identities.length > 1 ? `
                         <label class="field"><span class="label">Balas sebagai</span>
                             <select class="select" data-identity>
-                                ${identities.map((name) => `<option value="${esc(name)}" ${name === preferred ? 'selected' : ''}>${esc(name)}</option>`).join('')}
+                                ${identities.map((item) => `<option value="${esc(item.name)}" ${item.name === preferred ? 'selected' : ''}>${esc(item.label)}</option>`).join('')}
                             </select>
-                        </label>` : ''}
+                        </label>` : `
+                        <input type="hidden" data-identity value="${esc(preferred)}">
+                        <div class="hint">Balasan tampil sebagai ${esc(identities[0].label)}.</div>`}
                         <label class="field"><span class="label">Kehadiran</span>
                             <select class="select" data-presence>
                                 <option value="1" selected>Hadir</option>
@@ -300,7 +319,7 @@ export const rsvpPanel = (ctx) => {
                         <label class="field"><span class="label">Ucapan</span>
                             <textarea class="textarea" rows="4" maxlength="1000" data-comment placeholder="Terima kasih atas doa dan restunya…"></textarea>
                         </label>
-                        <div class="hint">Balasan tampil sebagai mempelai yang dipilih dan tidak bisa diedit tamu.</div>
+                        <div class="hint">Balasan tampil atas nama mempelai yang dipilih dan tidak bisa diedit tamu.</div>
                     `,
                     foot: `<button class="btn btn-ghost" data-close>Batal</button><button class="btn btn-gold" data-save>${icon('publish', 14)} Kirim</button>`
                 });
