@@ -133,14 +133,28 @@ class GuestController extends Controller
             });
         }
 
+        // Catatan: Query di framework ini singleton dan me-reset kondisi setiap
+        // terminal call (get/first). Karena itu baris diambil LEBIH DULU, lalu
+        // kondisi dibangun ulang untuk menghitung total. Urutan sebaliknya
+        // membuat WHERE hilang sehingga filter sisi/pencarian tidak bekerja.
+        $rows = $query->orderBy('id', 'DESC')->limit($per)->offset(($page - 1) * $per)->get();
+
         $totalQuery = Guest::where('user_id', $userId);
 
         if (in_array($side, ['pria', 'wanita'], true)) {
             $totalQuery->where('side', $side);
         }
 
+        if ($search !== '') {
+            $like = '%' . $search . '%';
+            $totalQuery->where(function ($q) use ($like) {
+                $q->where('name', $like, 'ILIKE')
+                    ->where('category', $like, 'ILIKE', 'OR')
+                    ->where('phone', $like, 'ILIKE', 'OR');
+            });
+        }
+
         $total = $totalQuery->count('id', 'total')->first();
-        $rows = $query->orderBy('id', 'DESC')->limit($per)->offset(($page - 1) * $per)->get();
 
         $guests = [];
         $ids = [];
