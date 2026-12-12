@@ -653,21 +653,22 @@ export const panels = (() => {
                     <div class="input-group" style="max-width:360px;flex:1;">
                         <input class="input" data-search placeholder="Cari nama, kategori, atau nomor…">
                     </div>
-                    <select class="select" data-side-filter style="max-width:150px;" aria-label="Filter sisi tamu">
-                        <option value="">Semua sisi</option>
-                        <option value="pria">Pria</option>
-                        <option value="wanita">Wanita</option>
-                    </select>
                     <div class="row" style="gap:6px;">
                         <button class="btn btn-sm" data-export>${icon('download', 13)} Export CSV</button>
                         <button class="btn btn-sm" data-wa-all>${icon('whatsapp', 13)} Kirim ke semua</button>
                         <button class="btn btn-sm btn-gold" data-add>${icon('plus', 13)} Tambah tamu</button>
                     </div>
                 </div>
+                <div class="chips" style="margin-top:12px;">
+                    <button class="chip is-active" data-side-chip="" data-chip="all">Semua sisi <b data-count="all">—</b></button>
+                    <button class="chip" data-side-chip="pria" data-chip="pria">Mempelai Pria <b data-count="pria">—</b></button>
+                    <button class="chip" data-side-chip="wanita" data-chip="wanita">Mempelai Wanita <b data-count="wanita">—</b></button>
+                </div>
+                <p class="hint" style="margin:10px 0 0;">Pilih sisi untuk menyortir dan memilih penerima WhatsApp. Tamu mempelai pria dikirim dari nomor mempelai pria, tamu mempelai wanita dari nomor mempelai wanita.</p>
             </div>
             <div class="card" style="padding:0;overflow:hidden;">
-                <div class="row" style="padding:10px 16px;border-bottom:1px solid var(--line);gap:8px;justify-content:space-between;">
-                    <span class="muted tiny" data-sel-count>0 dipilih</span>
+                <div class="row" style="padding:10px 16px;border-bottom:1px solid var(--line);gap:8px;justify-content:space-between;flex-wrap:wrap;">
+                    <span class="muted tiny"><span data-sel-count>0 dipilih</span> · centang "pilih semua" hanya berlaku untuk baris yang tampil</span>
                     <button class="btn btn-sm btn-gold" data-bulk disabled>${icon('whatsapp', 13)} Kirim WA ke terpilih</button>
                 </div>
                 <div data-table><div class="skeleton" style="height:180px;margin:18px"></div></div>
@@ -678,6 +679,32 @@ export const panels = (() => {
             let query = '';
             let sideFilter = '';
             let timer = null;
+
+            const counts = { all: 0, pria: 0, wanita: 0 };
+
+            const paintCounts = () => {
+                Object.entries(counts).forEach(([key, value]) => {
+                    const el = root.querySelector(`[data-count="${key}"]`);
+                    if (el) el.textContent = String(value);
+                });
+            };
+
+            const refreshCounts = async () => {
+                try {
+                    const [all, pria, wanita] = await Promise.all([
+                        api.guests('per=5'),
+                        api.guests('per=5&side=pria'),
+                        api.guests('per=5&side=wanita')
+                    ]);
+
+                    counts.all = Number(all.total ?? 0);
+                    counts.pria = Number(pria.total ?? 0);
+                    counts.wanita = Number(wanita.total ?? 0);
+                    paintCounts();
+                } catch {
+                    /* abaikan: angka chip hanya pelengkap */
+                }
+            };
 
             const sendWa = async (targets) => {
                 const withPhone = targets.filter((g) => (g.phone ?? '').trim() !== '');
@@ -720,6 +747,25 @@ export const panels = (() => {
                 }
             };
 
+            let currentItems = [];
+
+            const syncSel = () => {
+                const n = holder.querySelectorAll('[data-sel]:checked').length;
+                const label = root.querySelector('[data-sel-count]');
+                const bulkBtn = root.querySelector('[data-bulk]');
+
+                if (label) label.textContent = `${n} dipilih`;
+                if (bulkBtn) bulkBtn.disabled = n === 0;
+            };
+
+            const selectedItems = () => [...holder.querySelectorAll('[data-sel]:checked')]
+                .map((el) => currentItems.find((g) => g.id === Number(el.value)))
+                .filter(Boolean);
+
+            // Dipasang sekali di mount: kalau dipasang di dalam load(), listener
+            // menumpuk setiap filter berubah sehingga kirim WA terpanggil berkali-kali.
+            root.querySelector('[data-bulk]')?.addEventListener('click', () => sendWa(selectedItems()));
+
             const load = async () => {
                 try {
                     const params = new URLSearchParams({ per: '200' });
@@ -733,12 +779,10 @@ export const panels = (() => {
                         return;
                     }
 
-                    holder.innerHTML = `
-                        <div class="table-wrap" style="border:0;">
-                            <table>
-                                <thead><tr><th style="width:26px;"><input type="checkbox" data-check-all aria-label="Pilih semua"></th><th>Nama</th><th>Sisi</th><th>Kategori</th><th>WhatsApp</th><th>Dibuka</th><th>RSVP</th><th></th></tr></thead>
-                                <tbody>
-                                    ${items.map((g) => `
+                    const sideRank = (side) => (side === 'pria' ? 0 : side === 'wanita' ? 1 : 2);
+                    const sorted = [...items].sort((a, b) => sideRank(a.side) - sideRank(b.side));
+
+                    const rowHtml = (g) => `
                                         <tr data-id="${g.id}">
                                             <td><input type="checkbox" data-sel value="${g.id}" aria-label="Pilih ${esc(g.name)}"></td>
                                             <td>
@@ -769,12 +813,41 @@ export const panels = (() => {
                                                 </div>
                                             </td>
                                         </tr>
-                                    `).join('')}
+                                    `;
+
+                    const groupRow = (label, note, count) => `
+                                        <tr data-group>
+                                            <td colspan="8" style="background:rgba(0,0,0,.035);font-size:.82rem;font-weight:600;">
+                                                ${icon('whatsapp', 12)} ${label}
+                                                <span class="muted" style="font-weight:400;font-size:.75rem;">· ${note} · ${count} tamu</span>
+                                            </td>
+                                        </tr>
+                                    `;
+
+                    const groups = [
+                        ['pria', 'Mempelai Pria', 'dikirim dari nomor mempelai pria'],
+                        ['wanita', 'Mempelai Wanita', 'dikirim dari nomor mempelai wanita'],
+                        ['', 'Sisi belum ditentukan', 'lengkapi lewat Edit Tamu agar bisa dikirimi']
+                    ];
+
+                    const bodyRows = sideFilter
+                        ? sorted.map(rowHtml).join('')
+                        : groups.map(([side, label, note]) => {
+                            const rows = sorted.filter((g) => String(g.side ?? '') === side);
+                            return rows.length ? groupRow(label, note, rows.length) + rows.map(rowHtml).join('') : '';
+                        }).join('');
+
+                    holder.innerHTML = `
+                        <div class="table-wrap" style="border:0;">
+                            <table>
+                                <thead><tr><th style="width:26px;"><input type="checkbox" data-check-all aria-label="Pilih semua"></th><th>Nama</th><th>Sisi</th><th>Kategori</th><th>WhatsApp</th><th>Dibuka</th><th>RSVP</th><th></th></tr></thead>
+                                <tbody>
+                                    ${bodyRows}
                                 </tbody>
                             </table>
                         </div>
                         <div class="row" style="padding:12px 16px;border-top:1px solid var(--line);justify-content:space-between;">
-                            <span class="muted tiny">${items.length} dari ${data.total} tamu · ${items.filter((g) => g.opened_at).length} sudah buka</span>
+                            <span class="muted tiny">${items.length} dari ${data.total} tamu · ${items.filter((g) => g.opened_at).length} sudah buka${sideFilter ? ` · filter: ${sideFilter === 'pria' ? 'mempelai pria' : 'mempelai wanita'}` : ''}</span>
                         </div>
                     `;
 
@@ -789,6 +862,7 @@ export const panels = (() => {
                                 await api.deleteGuest(id);
                                 ui.toast('Tamu dihapus');
                                 load();
+                                refreshCounts();
                             } catch (err) {
                                 ui.toast(err.message, 'error');
                             }
@@ -797,25 +871,15 @@ export const panels = (() => {
                         row.querySelector('[data-wa-send]')?.addEventListener('click', () => sendWa([item]));
                     });
 
-                    const selCount = root.querySelector('[data-sel-count]');
-                    const bulkBtn = root.querySelector('[data-bulk]');
-                    const checkAll = holder.querySelector('[data-check-all]');
-                    const selectedItems = () => [...holder.querySelectorAll('[data-sel]:checked')]
-                        .map((el) => items.find((g) => g.id === Number(el.value)))
-                        .filter(Boolean);
+                    currentItems = items;
 
-                    const syncSel = () => {
-                        const n = holder.querySelectorAll('[data-sel]:checked').length;
-                        if (selCount) selCount.textContent = `${n} dipilih`;
-                        if (bulkBtn) bulkBtn.disabled = n === 0;
-                    };
+                    const checkAll = holder.querySelector('[data-check-all]');
 
                     holder.querySelectorAll('[data-sel]').forEach((el) => el.addEventListener('change', syncSel));
                     checkAll?.addEventListener('change', () => {
                         holder.querySelectorAll('[data-sel]').forEach((el) => { el.checked = checkAll.checked; });
                         syncSel();
                     });
-                    bulkBtn?.addEventListener('click', () => sendWa(selectedItems()));
                     syncSel();
                 } catch (err) {
                     holder.innerHTML = `<div class="empty">${esc(err.message)}</div>`;
@@ -869,6 +933,7 @@ export const panels = (() => {
                         d.close();
                         ui.toast(item ? 'Tamu diperbarui' : 'Tamu ditambahkan');
                         load();
+                        refreshCounts();
                     } catch (err) {
                         ui.toast(err.message, 'error');
                     }
@@ -914,12 +979,18 @@ export const panels = (() => {
                 }, 280);
             });
 
-            root.querySelector('[data-side-filter]')?.addEventListener('change', (e) => {
-                sideFilter = e.target.value;
-                load();
+            root.querySelectorAll('[data-side-chip]').forEach((btn) => {
+                btn.addEventListener('click', () => {
+                    sideFilter = btn.getAttribute('data-side-chip') ?? '';
+                    root.querySelectorAll('[data-side-chip]').forEach((el) => {
+                        el.classList.toggle('is-active', el === btn);
+                    });
+                    load();
+                });
             });
 
             load();
+            refreshCounts();
         }
     });
 
